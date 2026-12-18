@@ -25,6 +25,7 @@ from memory_engine.api.dependencies import (
     get_memory_service,
     get_vector_index,
 )
+from memory_engine.api.logging_config import install_log_redaction
 from memory_engine.api.middleware import (
     AuthAndRateLimitMiddleware,
     IdempotencyMiddleware,
@@ -32,6 +33,7 @@ from memory_engine.api.middleware import (
     configured_idempotency_ttl_seconds,
     configured_max_request_bytes,
     configured_memory_env,
+    validate_production_secrets,
 )
 from memory_engine.api.orchestrator import MemoryOrchestrator
 from memory_engine.api.schemas import (
@@ -82,12 +84,15 @@ from memory_engine.dreaming import DreamJob, DreamOrchestrator, DreamWorker
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Run durable index retries for the lifetime of the API process."""
+    install_log_redaction()
     get_jev_provider()
     configured_memory_env()
     configured_max_request_bytes()
     configured_synchronous_mode()
     configured_busy_timeout_ms()
     configured_idempotency_ttl_seconds()
+    data_dir = Path(os.environ.get("MEMORY_DATA_DIR", ".memory_data")).resolve()
+    validate_production_secrets(str(data_dir / "memories.sqlite3"))
     worker = None
     dream_worker = None
     synchronizer = get_index_synchronizer()

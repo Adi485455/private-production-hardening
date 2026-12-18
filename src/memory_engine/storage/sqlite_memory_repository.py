@@ -1167,3 +1167,43 @@ class SQLiteMemoryRepository:
                 (principal_id, method, path, idempotency_key),
             )
             connection.commit()
+
+    def count_tenant_memories(self, tenant_id: str) -> int:
+        """Count total canonical memories owned by a tenant."""
+        with self._lock, self._connect() as connection:
+            row = connection.execute(
+                "SELECT COUNT(*) FROM memories WHERE tenant_id = ?",
+                (tenant_id,),
+            ).fetchone()
+        return int(row[0]) if row else 0
+
+    def check_and_increment_daily_quota(self, tenant_id: str, *, max_per_day: int) -> bool:
+        """Increment daily request count for tenant_id if under max_per_day."""
+        if max_per_day <= 0:
+            return True
+        today = datetime.now(timezone.utc).date().isoformat()
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = connection.execute(
+                    "SELECT request_count FROM tenant_daily_usage WHERE tenant_id = ? AND usage_date = ?",
+                    (tenant_id, today),
+                ).fetchone()
+                current = int(row["request_count"]) if row else 0
+                if current >= max_per_day:
+                    connection.commit()
+                    return False
+                connection.execute(
+                    """
+                    INSERT INTO tenant_daily_usage(tenant_id, usage_date, request_count)
+                    VALUES (?, ?, 1)
+                    ON CONFLICT(tenant_id, usage_date) DO UPDATE SET
+                        request_count = tenant_daily_usage.request_count + 1
+                    """,
+                    (tenant_id, today),
+                )
+                connection.commit()
+                return True
+            except Exception:
+                connection.rollback()
+                raise

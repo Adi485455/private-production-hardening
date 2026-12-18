@@ -9,7 +9,9 @@ import math
 import os
 import time
 from collections import defaultdict, deque
+from datetime import datetime, timezone
 from threading import RLock
+from typing import Protocol, runtime_checkable
 
 from fastapi import Request
 from fastapi.responses import JSONResponse, Response
@@ -17,6 +19,14 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 
 PUBLIC_PATHS = frozenset({"/", "/health"})
+
+
+@runtime_checkable
+class RateLimitStore(Protocol):
+    """Pluggable rate-limit backend interface (in-memory now, Redis-ready)."""
+
+    def reset(self) -> None: ...
+    def check(self, key: str, *, max_requests: int, window_seconds: int) -> tuple[bool, int]: ...
 
 
 class InMemoryRateLimiter:
@@ -64,6 +74,38 @@ _rate_limiter = InMemoryRateLimiter()
 def get_rate_limiter() -> InMemoryRateLimiter:
     """Return the process-wide rate limiter."""
     return _rate_limiter
+
+
+_WEAK_KEYS = frozenset({"changeme", "test", "secret", "default", "password", "admin", "123456"})
+
+
+def validate_production_secrets(db_path: str | None = None) -> None:
+    """Refuse production startup if no API keys are configured or any key is weak."""
+    if configured_memory_env() != "production":
+        return
+    env_keys = _configured_api_keys()
+    db_has_keys = False
+    if db_path and db_path != ":memory:":
+        from memory_engine.api.keys import ApiKeyStore
+
+        db_has_keys = ApiKeyStore(db_path).has_active_keys()
+    if not env_keys and not db_has_keys:
+        raise RuntimeError(
+            "MEMORY_ENV=production requires MEMORY_API_KEYS or at least one active DB API key."
+        )
+    for raw_key in env_keys:
+        if raw_key.lower() in _WEAK_KEYS or len(raw_key) < 12:
+            raise RuntimeError(
+                "MEMORY_ENV=production refuses weak or short (<12 chars) API keys."
+            )
+
+
+def _seconds_until_utc_midnight() -> int:
+    from datetime import timedelta
+
+    now = datetime.now(timezone.utc)
+    tomorrow = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return max(1, int(((tomorrow + timedelta(days=1)) - now).total_seconds()))
 
 
 def _configured_api_keys() -> dict[str, str]:
@@ -232,6 +274,37 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
                 headers={"Retry-After": str(retry_after)},
             )
 
+        repo = getattr(service, "repository", None)
+        if repo is None:
+            from memory_engine.api.dependencies import get_memory_service as _gms
+            ov = request.app.dependency_overrides.get(_gms)
+            if ov is not None:
+                repo = getattr(ov(), "repository", None)
+
+        max_per_day = int(os.getenv("MEMORY_TENANT_MAX_REQUESTS_PER_DAY", "0"))
+        if max_per_day > 0 and repo is not None and hasattr(repo, "check_and_increment_daily_quota"):
+            if not repo.check_and_increment_daily_quota(request.state.tenant_id, max_per_day=max_per_day):
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Tenant daily request quota exceeded"},
+                    headers={"Retry-After": str(_seconds_until_utc_midnight())},
+                )
+
+        max_memories = int(os.getenv("MEMORY_TENANT_MAX_MEMORIES", "0"))
+        if (
+            max_memories > 0
+            and request.method == "POST"
+            and path in {"/v1/memories", "/v1/experiences", "/v1/conversations/ingest"}
+            and repo is not None
+            and hasattr(repo, "count_tenant_memories")
+        ):
+            if repo.count_tenant_memories(request.state.tenant_id) >= max_memories:
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Tenant memory storage quota exceeded"},
+                    headers={"Retry-After": "3600"},
+                )
+
         return await call_next(request)
 
 
@@ -374,6 +447,37 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
                 content={"detail": "Rate limit exceeded"},
                 headers={"Retry-After": str(retry_after)},
             )
+
+        repo = getattr(service, "repository", None)
+        if repo is None:
+            from memory_engine.api.dependencies import get_memory_service as _gms
+            ov = request.app.dependency_overrides.get(_gms)
+            if ov is not None:
+                repo = getattr(ov(), "repository", None)
+
+        max_per_day = int(os.getenv("MEMORY_TENANT_MAX_REQUESTS_PER_DAY", "0"))
+        if max_per_day > 0 and repo is not None and hasattr(repo, "check_and_increment_daily_quota"):
+            if not repo.check_and_increment_daily_quota(request.state.tenant_id, max_per_day=max_per_day):
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Tenant daily request quota exceeded"},
+                    headers={"Retry-After": str(_seconds_until_utc_midnight())},
+                )
+
+        max_memories = int(os.getenv("MEMORY_TENANT_MAX_MEMORIES", "0"))
+        if (
+            max_memories > 0
+            and request.method == "POST"
+            and path in {"/v1/memories", "/v1/experiences", "/v1/conversations/ingest"}
+            and repo is not None
+            and hasattr(repo, "count_tenant_memories")
+        ):
+            if repo.count_tenant_memories(request.state.tenant_id) >= max_memories:
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Tenant memory storage quota exceeded"},
+                    headers={"Retry-After": "3600"},
+                )
 
         return await call_next(request)
 
