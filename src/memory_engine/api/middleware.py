@@ -328,21 +328,6 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
                     headers={"Retry-After": str(_seconds_until_utc_midnight())},
                 )
 
-        max_memories = int(os.getenv("MEMORY_TENANT_MAX_MEMORIES", "0"))
-        if (
-            max_memories > 0
-            and request.method == "POST"
-            and path in {"/v1/memories", "/v1/experiences", "/v1/conversations/ingest"}
-            and repo is not None
-            and hasattr(repo, "count_tenant_memories")
-        ):
-            if repo.count_tenant_memories(request.state.tenant_id) >= max_memories:
-                return JSONResponse(
-                    status_code=429,
-                    content={"detail": "Tenant memory storage quota exceeded"},
-                    headers={"Retry-After": "3600"},
-                )
-
         return await call_next(request)
 
 
@@ -500,21 +485,6 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
                     status_code=429,
                     content={"detail": "Tenant daily request quota exceeded"},
                     headers={"Retry-After": str(_seconds_until_utc_midnight())},
-                )
-
-        max_memories = int(os.getenv("MEMORY_TENANT_MAX_MEMORIES", "0"))
-        if (
-            max_memories > 0
-            and request.method == "POST"
-            and path in {"/v1/memories", "/v1/experiences", "/v1/conversations/ingest"}
-            and repo is not None
-            and hasattr(repo, "count_tenant_memories")
-        ):
-            if repo.count_tenant_memories(request.state.tenant_id) >= max_memories:
-                return JSONResponse(
-                    status_code=429,
-                    content={"detail": "Tenant memory storage quota exceeded"},
-                    headers={"Retry-After": "3600"},
                 )
 
         return await call_next(request)

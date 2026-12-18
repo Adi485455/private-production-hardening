@@ -67,6 +67,7 @@ from memory_engine.kernel.models import Memory
 from memory_engine.storage.canonical_repository import (
     DuplicateMemoryError,
     MemoryVersionConflictError,
+    TenantQuotaExceededError,
 )
 from memory_engine.storage.persistent_memory_service import (
     PersistentMemoryService,
@@ -152,6 +153,15 @@ app.add_middleware(
 app.add_middleware(IdempotencyMiddleware)
 app.add_middleware(AuthAndRateLimitMiddleware)
 app.add_middleware(SecurityHeadersAndHardeningMiddleware)
+
+
+@app.exception_handler(TenantQuotaExceededError)
+async def tenant_quota_error_handler(_, exc: TenantQuotaExceededError) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        content={"detail": str(exc)},
+        headers={"Retry-After": "3600"},
+    )
 
 
 @app.exception_handler(Exception)

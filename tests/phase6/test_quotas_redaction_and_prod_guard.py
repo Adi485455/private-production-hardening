@@ -78,7 +78,35 @@ def test_production_startup_refuses_empty_or_weak_keys(tmp_path, monkeypatch):
         with TestClient(app):
             pass
 
+    monkeypatch.setenv("MEMORY_KEY_PEPPER", "valid-production-pepper-1234")
     monkeypatch.setenv("MEMORY_API_KEYS", "changeme")
     with pytest.raises(RuntimeError, match="weak or short"):
         with TestClient(app):
             pass
+
+
+def test_concurrent_writers_never_exceed_atomic_memory_quota(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from memory_engine.api.orchestrator import MemoryOrchestrator
+    from memory_engine.storage.canonical_repository import TenantQuotaExceededError
+
+    monkeypatch.setenv("MEMORY_TENANT_MAX_MEMORIES", "3")
+    root = tmp_path / "atomic_quota"
+    repo = SQLiteMemoryRepository(root / "memories.sqlite3")
+    service = PersistentMemoryService(repo)
+    ev = EvidenceRegistry(root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo)
+
+    def write_one(i: int) -> str:
+        orch = MemoryOrchestrator(service, ev)
+        try:
+            res = orch.process(f"Alpha{i} Bravo{i} Charlie{i}", source="t", scope="user", tenant_id="quota_t")
+            return res.action
+        except TenantQuotaExceededError:
+            return "quota_exceeded"
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        outcomes = list(pool.map(write_one, range(10)))
+
+    assert repo.count_tenant_memories("quota_t") == 3
+    assert outcomes.count("store") == 3
+    assert outcomes.count("quota_exceeded") == 7

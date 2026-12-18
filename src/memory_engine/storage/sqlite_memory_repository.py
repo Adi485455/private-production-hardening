@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +29,7 @@ from memory_engine.kernel.models import (
 from memory_engine.storage.canonical_repository import (
     DuplicateMemoryError,
     MemoryVersionConflictError,
+    TenantQuotaExceededError,
 )
 from memory_engine.storage.migrations import (
     apply_sqlite_pragmas,
@@ -246,6 +248,15 @@ class SQLiteMemoryRepository:
         with self._lock, self._connect() as connection:
             try:
                 connection.execute("BEGIN IMMEDIATE")
+
+                max_memories = int(os.getenv("MEMORY_TENANT_MAX_MEMORIES", "0"))
+                if max_memories > 0:
+                    cur_count = connection.execute(
+                        "SELECT COUNT(*) FROM memories WHERE tenant_id = ?",
+                        (memory.tenant_id,),
+                    ).fetchone()[0]
+                    if int(cur_count) >= max_memories:
+                        raise TenantQuotaExceededError("Tenant memory storage quota exceeded")
 
                 if evidence is not None:
                     self._insert_evidence(connection, evidence)

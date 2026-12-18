@@ -36,6 +36,10 @@ class DuplicateMemoryError(ValueError):
         self.existing_memory_id = existing_memory_id
 
 
+class TenantQuotaExceededError(RuntimeError):
+    """Raised when a tenant exceeds its configured storage quota."""
+
+
 @runtime_checkable
 class MemoryRepositoryProtocol(Protocol):
     """Swappable canonical storage interface (SQLite now, Postgres later)."""
