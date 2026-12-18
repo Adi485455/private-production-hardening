@@ -6,6 +6,7 @@ import pytest
 from memory_engine.storage.embeddings import (
     DEFAULT_EMBEDDING_DIMENSION,
     DEFAULT_MODEL_NAME,
+    DEFAULT_MODEL_REVISION,
     EmbeddingService,
 )
 
@@ -112,3 +113,19 @@ def test_embedding_passes_expected_encoding_options(monkeypatch):
 
     assert options["normalize_embeddings"] is True
     assert options["convert_to_numpy"] is True
+
+
+def test_embedding_pins_revision_and_disables_trust_remote_code(monkeypatch):
+    captured = {}
+
+    def fake_st(model_name, *, revision=None, trust_remote_code=True):
+        captured["model_name"] = model_name
+        captured["revision"] = revision
+        captured["trust_remote_code"] = trust_remote_code
+        return FakeEmbeddingModel()
+
+    monkeypatch.setattr("memory_engine.storage.embeddings.SentenceTransformer", fake_st)
+    EmbeddingService().embed("Pinned model check")
+    assert captured["model_name"] == DEFAULT_MODEL_NAME
+    assert captured["revision"] == DEFAULT_MODEL_REVISION
+    assert captured["trust_remote_code"] is False
