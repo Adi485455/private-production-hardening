@@ -1,4 +1,4 @@
-"""Log redaction filter to prevent secrets or tokens from appearing in logs."""
+"""Log redaction filter to prevent secrets, tracebacks, or query-string tokens in logs."""
 
 from __future__ import annotations
 
@@ -12,11 +12,12 @@ _TOKEN_PATTERNS = (
     re.compile(r"apikey_[A-Za-z0-9_-]+"),
     re.compile(r"AIza[A-Za-z0-9_-]+"),
     re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._-]+"),
+    re.compile(r"(?i)([?&](?:api_key|key|token|secret|password)=)[^&\s]+"),
 )
 
 
 def redact_secrets(text: str) -> str:
-    """Replace known secret formats and configured env secrets with [REDACTED]."""
+    """Replace known secret formats, query-string tokens, and env secrets with [REDACTED]."""
     out = text
     for pattern in _TOKEN_PATTERNS:
         if pattern.groups:
@@ -24,7 +25,7 @@ def redact_secrets(text: str) -> str:
         else:
             out = pattern.sub("[REDACTED]", out)
 
-    for env_name in ("GEMINI_API_KEY", "GROQ_API_KEY", "TYPESAFE_API_KEY"):
+    for env_name in ("GEMINI_API_KEY", "GROQ_API_KEY", "TYPESAFE_API_KEY", "MEMORY_KEY_PEPPER"):
         secret = os.getenv(env_name, "").strip()
         if secret and len(secret) >= 6:
             out = out.replace(secret, "[REDACTED]")
@@ -32,7 +33,9 @@ def redact_secrets(text: str) -> str:
 
 
 class RedactingFilter(logging.Filter):
-    """Logging filter that scrubs secrets from log messages and args."""
+    """Logging filter that scrubs secrets from messages, args, and tracebacks."""
+
+    _formatter = logging.Formatter()
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.msg, str):
@@ -48,6 +51,12 @@ class RedactingFilter(logging.Filter):
                     k: redact_secrets(v) if isinstance(v, str) else v
                     for k, v in record.args.items()
                 }
+        if record.exc_info:
+            formatted = self._formatter.formatException(record.exc_info)
+            record.exc_text = redact_secrets(formatted)
+            record.exc_info = None
+        elif isinstance(record.exc_text, str):
+            record.exc_text = redact_secrets(record.exc_text)
         return True
 
 
