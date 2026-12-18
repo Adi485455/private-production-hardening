@@ -92,29 +92,67 @@ def _resolve_env_api_key(provided: str, configured: dict[str, str]) -> str | Non
     return None
 
 
+def _required_scope(method: str, path: str) -> str:
+    if path.startswith("/v1/admin") or path.startswith("/v1/indexes"):
+        return "admin"
+    if method == "GET" or path in {"/v1/memories/search", "/v1/memories/retrieve"}:
+        return "read"
+    return "write"
+
+
 class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
-    """Enforce optional X-API-Key auth and per-key/per-IP rate limiting."""
+    """Enforce optional X-API-Key auth (env or SQLite salted hash), scopes, and rate limiting."""
 
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
         if path in PUBLIC_PATHS:
             request.state.tenant_id = "default"
+            request.state.scopes = frozenset({"read", "write", "admin"})
             return await call_next(request)
 
+        from memory_engine.api.dependencies import get_memory_service
+        from memory_engine.api.keys import ApiKeyStore
+
         configured_keys = _configured_api_keys()
+        override = request.app.dependency_overrides.get(get_memory_service)
+        service = override() if override is not None else None
+        db_path = getattr(getattr(service, "repository", None), "database_path", None)
+        key_store = ApiKeyStore(db_path) if db_path and db_path != ":memory:" else None
+        db_has_keys = key_store.has_active_keys() if key_store is not None else False
+
         api_key = request.headers.get("X-API-Key", "").strip()
 
-        if configured_keys:
-            matched_tenant = _resolve_env_api_key(api_key, configured_keys) if api_key else None
+        if configured_keys or db_has_keys:
+            matched_tenant = _resolve_env_api_key(api_key, configured_keys) if (api_key and configured_keys) else None
+            scopes: frozenset[str] = frozenset({"read", "write", "admin"})
+            rate_key_id = api_key
+
+            if matched_tenant is None and key_store is not None and api_key:
+                principal = key_store.verify_key(api_key)
+                if principal is not None:
+                    matched_tenant = principal.tenant_id
+                    scopes = principal.scopes
+                    rate_key_id = principal.key_id
+
             if matched_tenant is None:
                 return JSONResponse(
                     status_code=401,
                     content={"detail": "Invalid or missing API key"},
                 )
+
+            needed_scope = _required_scope(request.method, path)
+            if needed_scope not in scopes:
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": f"API key lacks required scope: {needed_scope}"},
+                )
+
             request.state.tenant_id = matched_tenant
-            rate_key = f"key:{api_key}"
+            request.state.scopes = scopes
+            rate_key = f"key:{rate_key_id}"
         else:
             request.state.tenant_id = "default"
+            request.state.scopes = frozenset({"read", "write", "admin"})
             forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
             client_ip = forwarded or (request.client.host if request.client else "unknown")
             rate_key = f"ip:{client_ip}"

@@ -1336,3 +1336,80 @@ def memory_chat(
         latency_ms=latency_ms,
         ingestion_status=ingestion_status,
     )
+
+
+# ---------------------------------------------------------------------
+# Admin API Key Management (requires 'admin' scope)
+# ---------------------------------------------------------------------
+
+@app.post("/v1/admin/keys", tags=["Admin"], status_code=status.HTTP_201_CREATED)
+def admin_create_key(
+    payload: dict[str, Any],
+    memory_service: PersistentMemoryService = Depends(get_memory_service),
+) -> dict[str, Any]:
+    """Create a salted-hash API key for a tenant."""
+    from memory_engine.api.keys import ApiKeyStore
+
+    db_path = getattr(memory_service.repository, "database_path", None)
+    if not db_path:
+        raise HTTPException(status_code=503, detail="SQLite repository required for API key management")
+    store = ApiKeyStore(db_path)
+    try:
+        key_id, raw_key = store.create_key(
+            tenant_id=str(payload.get("tenant_id", "")),
+            name=str(payload.get("name", "")),
+            scopes=payload.get("scopes", ["read", "write"]),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"key_id": key_id, "raw_key": raw_key, "tenant_id": payload["tenant_id"]}
+
+
+@app.get("/v1/admin/keys", tags=["Admin"])
+def admin_list_keys(
+    tenant_id: str | None = Query(default=None),
+    memory_service: PersistentMemoryService = Depends(get_memory_service),
+) -> dict[str, Any]:
+    """List API key metadata (never exposes hashes or secrets)."""
+    from memory_engine.api.keys import ApiKeyStore
+
+    db_path = getattr(memory_service.repository, "database_path", None)
+    if not db_path:
+        raise HTTPException(status_code=503, detail="SQLite repository required for API key management")
+    items = ApiKeyStore(db_path).list_keys(tenant_id=tenant_id)
+    return {"items": items, "count": len(items)}
+
+
+@app.post("/v1/admin/keys/{key_id}/revoke", tags=["Admin"])
+def admin_revoke_key(
+    key_id: str,
+    memory_service: PersistentMemoryService = Depends(get_memory_service),
+) -> dict[str, Any]:
+    """Revoke an active API key."""
+    from memory_engine.api.keys import ApiKeyStore
+
+    db_path = getattr(memory_service.repository, "database_path", None)
+    if not db_path:
+        raise HTTPException(status_code=503, detail="SQLite repository required for API key management")
+    ok = ApiKeyStore(db_path).revoke_key(key_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Active API key not found")
+    return {"revoked": True, "key_id": key_id}
+
+
+@app.post("/v1/admin/keys/{key_id}/rotate", tags=["Admin"])
+def admin_rotate_key(
+    key_id: str,
+    memory_service: PersistentMemoryService = Depends(get_memory_service),
+) -> dict[str, Any]:
+    """Rotate an active API key (revokes old key and issues a new raw key)."""
+    from memory_engine.api.keys import ApiKeyStore
+
+    db_path = getattr(memory_service.repository, "database_path", None)
+    if not db_path:
+        raise HTTPException(status_code=503, detail="SQLite repository required for API key management")
+    try:
+        new_id, raw_key = ApiKeyStore(db_path).rotate_key(key_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Active API key not found") from exc
+    return {"key_id": new_id, "raw_key": raw_key}
