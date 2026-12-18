@@ -100,6 +100,67 @@ def _required_scope(method: str, path: str) -> str:
     return "write"
 
 
+def configured_memory_env() -> str:
+    env = os.getenv("MEMORY_ENV", "development").strip().lower()
+    if env not in {"development", "production"}:
+        raise ValueError(f"Invalid MEMORY_ENV={env!r}. Expected 'development' or 'production'.")
+    return env
+
+
+def configured_max_request_bytes() -> int:
+    val = int(os.getenv("MEMORY_MAX_REQUEST_BYTES", "1048576"))
+    if val < 1024:
+        raise ValueError("MEMORY_MAX_REQUEST_BYTES must be at least 1024.")
+    return val
+
+
+def _extract_client_ip(request: Request) -> str:
+    direct_ip = request.client.host if request.client else "unknown"
+    default_proxies = "127.0.0.1,::1" if configured_memory_env() == "production" else "127.0.0.1,::1,testclient"
+    trusted = {
+        p.strip()
+        for p in os.getenv("MEMORY_TRUSTED_PROXIES", default_proxies).split(",")
+        if p.strip()
+    }
+    if direct_ip in trusted:
+        forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        if forwarded:
+            return forwarded
+    return direct_ip
+
+
+class SecurityHeadersAndHardeningMiddleware(BaseHTTPMiddleware):
+    """Enforce request size caps, production docs disabling, and security headers."""
+
+    DOCS_PATHS = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
+
+    async def dispatch(self, request: Request, call_next):
+        if configured_memory_env() == "production" and request.url.path in self.DOCS_PATHS:
+            return JSONResponse(status_code=404, content={"detail": "Not Found"})
+
+        max_bytes = configured_max_request_bytes()
+        content_len = request.headers.get("Content-Length")
+        if content_len is not None:
+            try:
+                if int(content_len) > max_bytes:
+                    return JSONResponse(status_code=413, content={"detail": "Request body too large"})
+            except ValueError:
+                return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length"})
+
+        if request.method in {"POST", "PATCH", "PUT"}:
+            body = await request.body()
+            if len(body) > max_bytes:
+                return JSONResponse(status_code=413, content={"detail": "Request body too large"})
+
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        if request.url.path.startswith("/v1/"):
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
+
 class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
     """Enforce optional X-API-Key auth (env or SQLite salted hash), scopes, and rate limiting."""
 
@@ -153,8 +214,7 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
         else:
             request.state.tenant_id = "default"
             request.state.scopes = frozenset({"read", "write", "admin"})
-            forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-            client_ip = forwarded or (request.client.host if request.client else "unknown")
+            client_ip = _extract_client_ip(request)
             rate_key = f"ip:{client_ip}"
 
         max_requests = int(os.getenv("MEMORY_RATE_LIMIT_REQUESTS", "120"))

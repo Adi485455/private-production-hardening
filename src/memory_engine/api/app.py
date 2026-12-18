@@ -28,7 +28,10 @@ from memory_engine.api.dependencies import (
 from memory_engine.api.middleware import (
     AuthAndRateLimitMiddleware,
     IdempotencyMiddleware,
+    SecurityHeadersAndHardeningMiddleware,
     configured_idempotency_ttl_seconds,
+    configured_max_request_bytes,
+    configured_memory_env,
 )
 from memory_engine.api.orchestrator import MemoryOrchestrator
 from memory_engine.api.schemas import (
@@ -80,6 +83,8 @@ from memory_engine.dreaming import DreamJob, DreamOrchestrator, DreamWorker
 async def lifespan(app: FastAPI):
     """Run durable index retries for the lifetime of the API process."""
     get_jev_provider()
+    configured_memory_env()
+    configured_max_request_bytes()
     configured_synchronous_mode()
     configured_busy_timeout_ms()
     configured_idempotency_ttl_seconds()
@@ -125,23 +130,34 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-raw_cors_origins = os.getenv("CORS_ORIGINS", "*").strip()
+raw_cors_origins = os.getenv("CORS_ORIGINS", "").strip()
 cors_origins = (
     [origin.strip() for origin in raw_cors_origins.split(",") if origin.strip()]
     if raw_cors_origins
-    else ["*"]
+    else []
 )
-allow_wildcard_cors = cors_origins == ["*"]
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
-    allow_credentials=not allow_wildcard_cors,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "X-API-Key", "Idempotency-Key", "X-Request-ID"],
 )
 app.add_middleware(IdempotencyMiddleware)
 app.add_middleware(AuthAndRateLimitMiddleware)
+app.add_middleware(SecurityHeadersAndHardeningMiddleware)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(_, exc: Exception) -> JSONResponse:
+    import logging
+
+    logging.getLogger(__name__).error("Unhandled API exception (%s)", type(exc).__name__)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "Internal server error", "error_code": "internal_error"},
+    )
 
 
 @app.exception_handler(ChatProviderConfigError)
