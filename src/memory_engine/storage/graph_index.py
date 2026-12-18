@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
 from falkordb import FalkorDB
 
 from memory_engine.kernel.models import Entity, Memory, Relationship
+
+_CYPHER_REL_UPPER_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,47}$")
+_CYPHER_REL_LOWER_RE = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
+_SAFE_SCOPE_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,200}$")
 
 
 class GraphIndex:
@@ -102,7 +107,7 @@ class GraphIndex:
         """Create a typed edge between two existing entity nodes."""
         relation_type = relationship.relation_type.strip().upper()
 
-        if not relation_type.replace("_", "").isalnum():
+        if not _CYPHER_REL_UPPER_RE.match(relation_type):
             raise ValueError("Invalid relationship type")
 
         # Relationship types are Cypher identifiers, not query parameters.
@@ -138,7 +143,7 @@ class GraphIndex:
     ) -> None:
         """Idempotently persist a Dream relationship between memories."""
         relation = relation_type.strip().lower()
-        if not relation.replace("_", "").isalnum():
+        if not _CYPHER_REL_LOWER_RE.match(relation):
             raise ValueError("Invalid relationship type")
         if first_memory_id == second_memory_id:
             raise ValueError("A memory cannot relate to itself")
@@ -194,6 +199,8 @@ class GraphIndex:
         """Retrieve active memories linked to a specified entity."""
         if limit < 1:
             raise ValueError("limit must be at least 1")
+        if not _SAFE_SCOPE_RE.match(scope) or (tenant_id is not None and not _SAFE_SCOPE_RE.match(tenant_id)):
+            raise ValueError("Invalid scope or tenant_id")
 
         result = self.graph.query(
             """
@@ -235,6 +242,8 @@ class GraphIndex:
         """Expand semantic seed memories through shared graph entities."""
         if limit < 1:
             raise ValueError("limit must be at least 1")
+        if not _SAFE_SCOPE_RE.match(scope) or (tenant_id is not None and not _SAFE_SCOPE_RE.match(tenant_id)):
+            raise ValueError("Invalid scope or tenant_id")
         if not memory_ids:
             return []
 
