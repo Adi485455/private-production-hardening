@@ -1186,14 +1186,21 @@ def trigger_dream(
 @app.get("/v1/dream/{job_id}", tags=["Dream Engine"])
 def get_dream_job_status(
     job_id: str,
+    raw_request: Request,
     orchestrator: DreamOrchestrator | None = Depends(get_dream_orchestrator),
 ) -> dict[str, Any]:
     """Fetch status and results for a Dream job."""
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
     if orchestrator is None:
-        from memory_engine.dreaming import DreamQueue, DreamResultStore
+        from memory_engine.dreaming import DreamQueue
         data_dir = Path(os.environ.get("MEMORY_DATA_DIR", ".memory_data")).resolve()
         queue = DreamQueue(data_dir / "dream.sqlite3")
-        job = queue.get(job_id)
+        try:
+            job = queue.get(job_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Dream job not found") from exc
+        if getattr(job, "tenant_id", "default") != tenant_id:
+            raise HTTPException(status_code=404, detail="Dream job not found")
         return {
             "job_id": job.job_id,
             "status": job.status.value,
@@ -1202,6 +1209,8 @@ def get_dream_job_status(
         }
     try:
         execution = orchestrator.get_execution(job_id)
+        if getattr(execution.job, "tenant_id", "default") != tenant_id:
+            raise KeyError(job_id)
         return {
             "job_id": execution.job.job_id,
             "status": execution.job.status.value,

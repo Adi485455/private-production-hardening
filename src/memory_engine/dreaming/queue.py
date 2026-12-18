@@ -76,6 +76,7 @@ class DreamQueue:
         return json.dumps(
             {
                 "job_id": job.job_id,
+                "tenant_id": job.tenant_id,
                 "target_memory_ids": list(job.target_memory_ids),
                 "trigger_event_ids": list(job.trigger_event_ids),
                 "status": job.status.value,
@@ -103,6 +104,7 @@ class DreamQueue:
 
         return DreamJob(
             job_id=data["job_id"],
+            tenant_id=data.get("tenant_id", "default"),
             target_memory_ids=tuple(data["target_memory_ids"]),
             trigger_event_ids=tuple(data["trigger_event_ids"]),
             status=DreamJobStatus(data["status"]),
