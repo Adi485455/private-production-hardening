@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import sqlite3
 from dataclasses import dataclass
@@ -14,7 +15,18 @@ from uuid import uuid4
 
 from memory_engine.storage.migrations import apply_sqlite_pragmas, run_migrations
 
-VALID_SCOPES = frozenset({"read", "write", "admin"})
+VALID_SCOPES = frozenset({"read", "write", "tenant_admin", "platform_admin", "admin"})
+
+
+def configured_key_pepper() -> str:
+    """Return server-side HMAC pepper; required and >=16 chars in production."""
+    pepper = os.getenv("MEMORY_KEY_PEPPER", "").strip()
+    env = os.getenv("MEMORY_ENV", "development").strip().lower()
+    if env == "production" and len(pepper) < 16:
+        raise RuntimeError(
+            "MEMORY_ENV=production requires MEMORY_KEY_PEPPER (>=16 characters)."
+        )
+    return pepper or "dev-only-pepper-change-in-prod"
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,15 +37,9 @@ class ApiKeyPrincipal:
 
 
 def _hash_secret(secret: str, salt_hex: str) -> str:
-    derived = hashlib.scrypt(
-        secret.encode("utf-8"),
-        salt=bytes.fromhex(salt_hex),
-        n=16384,
-        r=8,
-        p=1,
-        dklen=32,
-    )
-    return derived.hex()
+    pepper = configured_key_pepper().encode("utf-8")
+    msg = f"{salt_hex}:{secret}".encode("utf-8")
+    return hmac.new(pepper, msg, hashlib.sha256).hexdigest()
 
 
 class ApiKeyStore:

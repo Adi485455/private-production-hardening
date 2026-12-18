@@ -69,6 +69,7 @@ class InMemoryRateLimiter:
 
 
 _rate_limiter = InMemoryRateLimiter()
+_failed_auth_limiter = InMemoryRateLimiter()
 
 
 def get_rate_limiter() -> InMemoryRateLimiter:
@@ -76,13 +77,21 @@ def get_rate_limiter() -> InMemoryRateLimiter:
     return _rate_limiter
 
 
+def get_failed_auth_limiter() -> InMemoryRateLimiter:
+    """Return the pre-hash failed-auth rate limiter."""
+    return _failed_auth_limiter
+
+
 _WEAK_KEYS = frozenset({"changeme", "test", "secret", "default", "password", "admin", "123456"})
 
 
 def validate_production_secrets(db_path: str | None = None) -> None:
-    """Refuse production startup if no API keys are configured or any key is weak."""
+    """Refuse production startup if no API keys/pepper are configured or any key is weak."""
     if configured_memory_env() != "production":
         return
+    from memory_engine.api.keys import configured_key_pepper
+
+    configured_key_pepper()
     env_keys = _configured_api_keys()
     db_has_keys = False
     if db_path and db_path != ":memory:":
@@ -226,6 +235,24 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
         api_key = request.headers.get("X-API-Key", "").strip()
 
         if configured_keys or db_has_keys:
+            client_ip = _extract_client_ip(request)
+            fail_limit = int(os.getenv("MEMORY_FAILED_AUTH_RATE_LIMIT", "30"))
+            fail_window = int(os.getenv("MEMORY_RATE_LIMIT_WINDOW_SECONDS", "60"))
+            # Pre-hash check: if IP already hit failed-auth limit, reject with 429 before hashing
+            if fail_limit > 0:
+                bucket_key = f"fail_ip:{client_ip}"
+                with _failed_auth_limiter._lock:
+                    bucket = _failed_auth_limiter._buckets[bucket_key]
+                    cutoff = time.monotonic() - fail_window
+                    while bucket and bucket[0] <= cutoff:
+                        bucket.popleft()
+                    if len(bucket) >= fail_limit:
+                        return JSONResponse(
+                            status_code=429,
+                            content={"detail": "Too many failed authentication attempts"},
+                            headers={"Retry-After": str(fail_window)},
+                        )
+
             matched_tenant = _resolve_env_api_key(api_key, configured_keys) if (api_key and configured_keys) else None
             scopes: frozenset[str] = frozenset({"read", "write", "admin"})
             rate_key_id = api_key
@@ -238,6 +265,12 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
                     rate_key_id = principal.key_id
 
             if matched_tenant is None:
+                if fail_limit > 0:
+                    _failed_auth_limiter.check(
+                        f"fail_ip:{client_ip}",
+                        max_requests=fail_limit + 1,
+                        window_seconds=fail_window,
+                    )
                 return JSONResponse(
                     status_code=401,
                     content={"detail": "Invalid or missing API key"},
