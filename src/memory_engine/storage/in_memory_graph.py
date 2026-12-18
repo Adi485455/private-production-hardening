@@ -29,6 +29,7 @@ class EmbeddedGraphIndex:
                 "memory_type": memory.memory_type.value,
                 "status": memory.status.value,
                 "version": memory.version,
+                "tenant_id": memory.tenant_id,
                 "scope": memory.scope,
                 "importance": memory.importance,
                 "confidence": memory.confidence,
@@ -42,6 +43,7 @@ class EmbeddedGraphIndex:
                         "entity_id": eid_str,
                         "name": eid_str[:8],
                         "entity_type": "entity",
+                        "tenant_id": memory.tenant_id,
                         "scope": memory.scope,
                         "aliases": [],
                     },
@@ -55,6 +57,7 @@ class EmbeddedGraphIndex:
                 "entity_id": eid,
                 "name": entity.name,
                 "entity_type": entity.entity_type,
+                "tenant_id": entity.tenant_id,
                 "scope": entity.scope,
                 "aliases": list(entity.aliases),
             }
@@ -116,6 +119,7 @@ class EmbeddedGraphIndex:
         entity_id: str,
         *,
         scope: str = "user",
+        tenant_id: str = "default",
         limit: int = 10,
     ) -> list[dict[str, Any]]:
         if limit < 1:
@@ -126,7 +130,7 @@ class EmbeddedGraphIndex:
                 if eid != entity_id:
                     continue
                 mem = self._memories.get(mid)
-                if mem and mem["scope"] == scope and mem["status"] == "active":
+                if mem and mem.get("tenant_id", "default") == tenant_id and mem["scope"] == scope and mem["status"] == "active":
                     results.append(mem)
                     if len(results) >= limit:
                         break
@@ -137,6 +141,7 @@ class EmbeddedGraphIndex:
         memory_ids: list[str],
         *,
         scope: str = "user",
+        tenant_id: str = "default",
         limit: int = 10,
     ) -> list[dict[str, Any]]:
         if limit < 1:
@@ -157,7 +162,7 @@ class EmbeddedGraphIndex:
                 candidate = b if a in seed_set else (a if b in seed_set else None)
                 if candidate and candidate not in seed_set and candidate not in seen:
                     mem = self._memories.get(candidate)
-                    if mem and mem["scope"] == scope and mem["status"] == "active":
+                    if mem and mem.get("tenant_id", "default") == tenant_id and mem["scope"] == scope and mem["status"] == "active":
                         seen.add(candidate)
                         related.append(candidate)
                         if len(related) >= limit:
@@ -168,7 +173,7 @@ class EmbeddedGraphIndex:
             for mid, eid in self._mentions:
                 if eid in seed_entities and mid not in seed_set and mid not in seen:
                     mem = self._memories.get(mid)
-                    if mem and mem["scope"] == scope and mem["status"] == "active":
+                    if mem and mem.get("tenant_id", "default") == tenant_id and mem["scope"] == scope and mem["status"] == "active":
                         seen.add(mid)
                         related.append(mid)
                         if len(related) >= limit:

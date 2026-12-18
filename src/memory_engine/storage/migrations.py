@@ -12,7 +12,7 @@ from uuid import uuid4
 
 logger = logging.getLogger(__name__)
 
-LATEST_SCHEMA_VERSION = 3
+LATEST_SCHEMA_VERSION = 4
 
 
 def normalize_content_hash(content: str) -> str:
@@ -92,6 +92,10 @@ def run_migrations(connection: sqlite3.Connection, *, check_integrity: bool = Fa
     if current_version < 3:
         _apply_v3(connection)
         _record_migration(connection, 3, "scoped_in_progress_idempotency")
+
+    if current_version < 4:
+        _apply_v4(connection)
+        _record_migration(connection, 4, "multi_tenancy_api_keys_and_quotas")
 
     return LATEST_SCHEMA_VERSION
 
@@ -333,5 +337,61 @@ def _apply_v3(connection: sqlite3.Connection) -> None:
     )
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_idempotency_expires ON idempotency_keys(expires_at)"
+    )
+    connection.commit()
+
+
+def _apply_v4(connection: sqlite3.Connection) -> None:
+    """Add tenant_id columns/indexes, api_keys table, and tenant_daily_usage table."""
+    for table in ("memories", "entities", "domain_events", "dream_relationships"):
+        cols = _column_names(connection, table)
+        if "tenant_id" not in cols:
+            connection.execute(f"ALTER TABLE {table} ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'default'")
+
+    connection.execute("DROP INDEX IF EXISTS idx_memories_active_dedup")
+    connection.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_memories_active_dedup
+        ON memories(tenant_id, scope, normalized_hash)
+        WHERE status = 'active' AND normalized_hash IS NOT NULL
+        """
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_memories_tenant_scope_status ON memories(tenant_id, scope, status)"
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_entities_tenant_scope ON entities(tenant_id, scope)"
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_events_tenant_memory ON domain_events(tenant_id, memory_id, occurred_at)"
+    )
+
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS api_keys (
+            key_id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            salt TEXT NOT NULL,
+            key_hash TEXT NOT NULL,
+            scopes_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            revoked_at TEXT
+        )
+        """
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_api_keys_tenant ON api_keys(tenant_id, revoked_at)"
+    )
+
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS tenant_daily_usage (
+            tenant_id TEXT NOT NULL,
+            usage_date TEXT NOT NULL,
+            request_count INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (tenant_id, usage_date)
+        )
+        """
     )
     connection.commit()

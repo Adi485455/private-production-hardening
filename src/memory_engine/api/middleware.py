@@ -66,13 +66,30 @@ def get_rate_limiter() -> InMemoryRateLimiter:
     return _rate_limiter
 
 
-def _configured_api_keys() -> tuple[str, ...]:
+def _configured_api_keys() -> dict[str, str]:
+    """Return mapping of raw_key -> tenant_id from MEMORY_API_KEYS.
+
+    Supports both `raw_key` (maps to 'default') and `tenant_id:raw_key`.
+    """
     raw = os.getenv("MEMORY_API_KEYS", "")
-    return tuple(k.strip() for k in raw.split(",") if k.strip())
+    mapping: dict[str, str] = {}
+    for entry in raw.split(","):
+        item = entry.strip()
+        if not item:
+            continue
+        if ":" in item:
+            tenant, key = item.split(":", 1)
+            mapping[key.strip()] = tenant.strip() or "default"
+        else:
+            mapping[item] = "default"
+    return mapping
 
 
-def _is_valid_api_key(provided: str, configured: tuple[str, ...]) -> bool:
-    return any(hmac.compare_digest(provided, expected) for expected in configured)
+def _resolve_env_api_key(provided: str, configured: dict[str, str]) -> str | None:
+    for expected, tenant_id in configured.items():
+        if hmac.compare_digest(provided, expected):
+            return tenant_id
+    return None
 
 
 class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
@@ -81,19 +98,23 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
         if path in PUBLIC_PATHS:
+            request.state.tenant_id = "default"
             return await call_next(request)
 
         configured_keys = _configured_api_keys()
         api_key = request.headers.get("X-API-Key", "").strip()
 
         if configured_keys:
-            if not api_key or not _is_valid_api_key(api_key, configured_keys):
+            matched_tenant = _resolve_env_api_key(api_key, configured_keys) if api_key else None
+            if matched_tenant is None:
                 return JSONResponse(
                     status_code=401,
                     content={"detail": "Invalid or missing API key"},
                 )
+            request.state.tenant_id = matched_tenant
             rate_key = f"key:{api_key}"
         else:
+            request.state.tenant_id = "default"
             forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
             client_ip = forwarded or (request.client.host if request.client else "unknown")
             rate_key = f"ip:{client_ip}"

@@ -27,6 +27,7 @@ class DreamJob:
     """A unit of memory-consolidation work."""
 
     job_id: str = field(default_factory=lambda: str(uuid4()))
+    tenant_id: str = "default"
     target_memory_ids: tuple[str, ...] = ()
     trigger_event_ids: tuple[str, ...] = ()
     status: DreamJobStatus = DreamJobStatus.PENDING

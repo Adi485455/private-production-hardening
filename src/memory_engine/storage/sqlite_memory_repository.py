@@ -90,6 +90,7 @@ class SQLiteMemoryRepository:
             "importance": memory.importance,
             "confidence": memory.confidence,
             "scope": memory.scope,
+            "tenant_id": memory.tenant_id,
             "entity_ids": [
                 str(item) for item in memory.entity_ids
             ],
@@ -145,6 +146,7 @@ class SQLiteMemoryRepository:
                 importance=data["importance"],
                 confidence=data["confidence"],
                 scope=data["scope"],
+                tenant_id=data.get("tenant_id", "default"),
                 entity_ids=tuple(
                     EntityId(value=value)
                     for value in data.get("entity_ids", [])
@@ -251,13 +253,14 @@ class SQLiteMemoryRepository:
                 connection.execute(
                     """
                     INSERT INTO memories(
-                        memory_id, version, scope, status, normalized_hash, record_json
+                        memory_id, version, tenant_id, scope, status, normalized_hash, record_json
                     )
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         str(memory.memory_id),
                         memory.version,
+                        memory.tenant_id,
                         memory.scope,
                         memory.status.value,
                         normalize_content_hash(memory.content),
@@ -265,16 +268,16 @@ class SQLiteMemoryRepository:
                     ),
                 )
 
-                self._insert_event(connection, event)
+                self._insert_event(connection, event, tenant_id=memory.tenant_id)
                 self._enqueue_index_sync(connection, memory)
                 connection.commit()
 
             except sqlite3.IntegrityError as exc:
                 connection.rollback()
-                if "memories.scope, memories.normalized_hash" in str(exc) or "idx_memories_active_dedup" in str(exc):
+                if "normalized_hash" in str(exc) or "idx_memories_active_dedup" in str(exc):
                     existing = connection.execute(
-                        "SELECT memory_id FROM memories WHERE scope = ? AND status = 'active' AND normalized_hash = ?",
-                        (memory.scope, normalize_content_hash(memory.content)),
+                        "SELECT memory_id FROM memories WHERE tenant_id = ? AND scope = ? AND status = 'active' AND normalized_hash = ?",
+                        (memory.tenant_id, memory.scope, normalize_content_hash(memory.content)),
                     ).fetchone()
                     raise DuplicateMemoryError(
                         "An equivalent active memory already exists.",
@@ -651,6 +654,8 @@ class SQLiteMemoryRepository:
     def _insert_event(
         connection: sqlite3.Connection,
         event: MemoryDomainEvent,
+        *,
+        tenant_id: str = "default",
     ) -> None:
         connection.execute(
             """
@@ -659,30 +664,34 @@ class SQLiteMemoryRepository:
                 memory_id,
                 memory_version,
                 occurred_at,
+                tenant_id,
                 record_json
             )
-            VALUES (?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
                 str(event.event_id),
                 str(event.memory_id),
                 event.memory_version,
                 event.occurred_at.isoformat(),
+                tenant_id,
                 SQLiteMemoryRepository._serialize_event(event),
             ),
         )
 
-    def get(self, memory_id: MemoryId) -> Memory:
-        """Retrieve a canonical memory."""
+    def get(self, memory_id: MemoryId, *, tenant_id: str | None = None) -> Memory:
+        """Retrieve a canonical memory, optionally enforcing tenant isolation."""
         with self._lock, self._connect() as connection:
-            row = connection.execute(
-                """
-                SELECT record_json
-                FROM memories
-                WHERE memory_id = ?
-                """,
-                (str(memory_id),),
-            ).fetchone()
+            if tenant_id is None:
+                row = connection.execute(
+                    "SELECT record_json FROM memories WHERE memory_id = ?",
+                    (str(memory_id),),
+                ).fetchone()
+            else:
+                row = connection.execute(
+                    "SELECT record_json FROM memories WHERE memory_id = ? AND tenant_id = ?",
+                    (str(memory_id), tenant_id),
+                ).fetchone()
 
         if row is None:
             raise KeyError(f"Memory not found: {memory_id}")
@@ -692,16 +701,18 @@ class SQLiteMemoryRepository:
             row["record_json"],
         )
 
-    def list_memories(self) -> tuple[Memory, ...]:
-        """Return all canonical memories."""
+    def list_memories(self, *, tenant_id: str | None = None) -> tuple[Memory, ...]:
+        """Return canonical memories, optionally filtered by tenant_id."""
         with self._lock, self._connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT memory_id, record_json
-                FROM memories
-                ORDER BY memory_id
-                """
-            ).fetchall()
+            if tenant_id is None:
+                rows = connection.execute(
+                    "SELECT memory_id, record_json FROM memories ORDER BY memory_id"
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT memory_id, record_json FROM memories WHERE tenant_id = ? ORDER BY memory_id",
+                    (tenant_id,),
+                ).fetchall()
 
         return tuple(
             self._deserialize_memory(
@@ -964,6 +975,7 @@ class SQLiteMemoryRepository:
                 "name": entity.name,
                 "entity_type": entity.entity_type,
                 "scope": entity.scope,
+                "tenant_id": entity.tenant_id,
                 "aliases": list(entity.aliases),
             },
             ensure_ascii=False,
@@ -972,9 +984,10 @@ class SQLiteMemoryRepository:
         with self._lock, self._connect() as connection:
             connection.execute(
                 """
-                INSERT INTO entities(entity_id, scope, name, entity_type, record_json)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO entities(entity_id, tenant_id, scope, name, entity_type, record_json)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(entity_id) DO UPDATE SET
+                    tenant_id = excluded.tenant_id,
                     scope = excluded.scope,
                     name = excluded.name,
                     entity_type = excluded.entity_type,
@@ -982,6 +995,7 @@ class SQLiteMemoryRepository:
                 """,
                 (
                     str(entity.entity_id),
+                    entity.tenant_id,
                     entity.scope,
                     entity.name,
                     entity.entity_type,
@@ -991,18 +1005,27 @@ class SQLiteMemoryRepository:
             connection.commit()
         return entity
 
-    def list_entities(self, scope: str | None = None) -> tuple[Entity, ...]:
-        """List persisted entities, optionally filtered by scope."""
+    def list_entities(
+        self,
+        scope: str | None = None,
+        *,
+        tenant_id: str | None = None,
+    ) -> tuple[Entity, ...]:
+        """List persisted entities, optionally filtered by tenant_id and scope."""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if tenant_id is not None:
+            clauses.append("tenant_id = ?")
+            params.append(tenant_id)
+        if scope is not None:
+            clauses.append("scope = ?")
+            params.append(scope)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         with self._lock, self._connect() as connection:
-            if scope is None:
-                rows = connection.execute(
-                    "SELECT record_json FROM entities ORDER BY name"
-                ).fetchall()
-            else:
-                rows = connection.execute(
-                    "SELECT record_json FROM entities WHERE scope = ? ORDER BY name",
-                    (scope,),
-                ).fetchall()
+            rows = connection.execute(
+                f"SELECT record_json FROM entities {where} ORDER BY name",
+                params,
+            ).fetchall()
         entities = []
         for row in rows:
             data = json.loads(row["record_json"])
@@ -1012,6 +1035,7 @@ class SQLiteMemoryRepository:
                     name=data["name"],
                     entity_type=data["entity_type"],
                     scope=data.get("scope", "user"),
+                    tenant_id=data.get("tenant_id", "default"),
                     aliases=tuple(data.get("aliases", ())),
                 )
             )

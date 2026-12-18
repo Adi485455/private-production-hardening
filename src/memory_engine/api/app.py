@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, status
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 
@@ -186,10 +186,11 @@ def serialize_memory(memory: Memory) -> MemoryResponse:
 def _run_dream_for_new_memory(
     orchestrator: DreamOrchestrator,
     memory_id: str,
+    tenant_id: str = "default",
 ) -> None:
     """Queue and run one durable Dream pass for a new entity-linked memory."""
     orchestrator.queue.enqueue(
-        DreamJob(trigger_event_ids=(f"memory-created:{memory_id}",))
+        DreamJob(tenant_id=tenant_id, trigger_event_ids=(f"memory-created:{memory_id}",))
     )
     try:
         orchestrator.run_next()
@@ -226,12 +227,14 @@ def health_check() -> dict[str, str]:
 )
 def create_memory(
     request: MemoryCreateRequest,
+    raw_request: Request,
     background_tasks: BackgroundTasks,
     memory_service: PersistentMemoryService = Depends(get_memory_service),
     evidence_registry: Any = Depends(get_evidence_registry),
     dream_orchestrator: DreamOrchestrator | None = Depends(get_dream_orchestrator),
 ) -> MemoryResponse:
     """Register evidence and create a canonical memory."""
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
 
     try:
         use_atomic = (
@@ -269,6 +272,7 @@ def create_memory(
             importance=request.importance,
             confidence=request.confidence,
             scope=request.scope,
+            tenant_id=tenant_id,
             entity_ids=tuple(EntityId(value=item) for item in request.entity_ids),
             metadata=request.metadata,
         )
@@ -280,6 +284,7 @@ def create_memory(
                 _run_dream_for_new_memory,
                 dream_orchestrator,
                 str(created.memory_id),
+                tenant_id,
             )
 
         return serialize_memory(created)
@@ -307,13 +312,15 @@ def create_memory(
     tags=["Memories"],
 )
 def list_memories(
+    raw_request: Request,
     memory_service: PersistentMemoryService = Depends(get_memory_service),
 ) -> MemoryListResponse:
-    """List canonical memories."""
-
+    """List canonical memories for the authenticated tenant."""
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
     memories = [
         serialize_memory(memory)
         for memory in memory_service.list_memories()
+        if getattr(memory, "tenant_id", "default") == tenant_id
     ]
 
     return MemoryListResponse(
@@ -332,13 +339,16 @@ def list_memories(
     tags=["Memories"],
 )
 def get_memory_stats(
+    raw_request: Request,
     scope: str | None = Query(default=None),
     memory_service: PersistentMemoryService = Depends(get_memory_service),
 ) -> MemoryStatsResponse:
     """Return canonical memory counts, type distribution, and consolidation savings."""
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
     memories = [
         m for m in memory_service.list_memories()
-        if scope is None or m.scope == scope
+        if getattr(m, "tenant_id", "default") == tenant_id
+        and (scope is None or m.scope == scope)
     ]
     by_type: dict[str, int] = {}
     active = superseded = archived = 0
@@ -352,7 +362,13 @@ def get_memory_stats(
             archived += 1
 
     list_entities_fn = getattr(memory_service.repository, "list_entities", None)
-    entities = list_entities_fn(scope=scope) if list_entities_fn else ()
+    if list_entities_fn is not None:
+        entities = [
+            e for e in list_entities_fn(scope=scope)
+            if getattr(e, "tenant_id", "default") == tenant_id
+        ]
+    else:
+        entities = []
 
     list_rels_fn = getattr(memory_service.repository, "list_dream_relationships", None)
     rels = list_rels_fn() if list_rels_fn else ()
@@ -380,14 +396,16 @@ def get_memory_stats(
     tags=["Memory Graph"],
 )
 def get_memory_graph(
+    raw_request: Request,
     scope: str = Query(default="user"),
     limit: int = Query(default=120, ge=1, le=500),
     memory_service: PersistentMemoryService = Depends(get_memory_service),
 ) -> MemoryGraphResponse:
     """Return nodes (memories & entities) and edges for graph visualization."""
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
     memories = [
         m for m in memory_service.list_memories()
-        if m.scope == scope
+        if getattr(m, "tenant_id", "default") == tenant_id and m.scope == scope
     ][:limit]
     memory_map = {str(m.memory_id): m for m in memories}
 
@@ -395,6 +413,7 @@ def get_memory_graph(
     entity_map = {
         str(e.entity_id): e
         for e in (list_entities_fn(scope=scope) if list_entities_fn else ())
+        if getattr(e, "tenant_id", "default") == tenant_id
     }
 
     nodes: list[GraphNode] = []
@@ -471,13 +490,17 @@ def get_memory_graph(
 )
 def get_memory(
     memory_id: str,
+    raw_request: Request,
     memory_service: PersistentMemoryService = Depends(get_memory_service),
 ) -> MemoryResponse:
     """Retrieve one canonical memory."""
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
 
     try:
         parsed_id = MemoryId(value=memory_id)
         memory = memory_service.get(parsed_id)
+        if getattr(memory, "tenant_id", "default") != tenant_id:
+            raise KeyError(str(parsed_id))
 
     except ValueError as exc:
         raise HTTPException(
@@ -506,12 +529,17 @@ def get_memory(
 def update_memory(
     memory_id: str,
     request: MemoryUpdateRequest,
+    raw_request: Request,
     memory_service: PersistentMemoryService = Depends(get_memory_service),
 ) -> MemoryResponse:
     """Update a canonical memory using optimistic version control."""
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
 
     try:
         parsed_id = MemoryId(value=memory_id)
+        existing = memory_service.get(parsed_id)
+        if getattr(existing, "tenant_id", "default") != tenant_id:
+            raise KeyError(str(parsed_id))
 
         updated = memory_service.update(
             parsed_id,
@@ -560,6 +588,7 @@ def update_memory(
 )
 def delete_memory(
     memory_id: str,
+    raw_request: Request,
     expected_version: int | None = Query(default=None, ge=1),
     memory_service: PersistentMemoryService = Depends(get_memory_service),
 ) -> MemoryResponse:
@@ -568,9 +597,12 @@ def delete_memory(
     Returns 409 Conflict if the memory is already archived or if
     expected_version does not match the current version.
     """
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
     try:
         parsed_id = MemoryId(value=memory_id)
         current = memory_service.get(parsed_id)
+        if getattr(current, "tenant_id", "default") != tenant_id:
+            raise KeyError(str(parsed_id))
         target_version = current.version if expected_version is None else expected_version
         archived = memory_service.archive(
             parsed_id,
@@ -613,15 +645,19 @@ def delete_memory(
 )
 def get_memory_history(
     memory_id: str,
+    raw_request: Request,
     memory_service: PersistentMemoryService = Depends(get_memory_service),
 ) -> dict[str, Any]:
     """Return the durable domain events for one memory."""
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
 
     try:
         parsed_id = MemoryId(value=memory_id)
 
-        # Verify that the requested memory exists.
-        memory_service.get(parsed_id)
+        # Verify that the requested memory exists and belongs to tenant.
+        mem = memory_service.get(parsed_id)
+        if getattr(mem, "tenant_id", "default") != tenant_id:
+            raise KeyError(str(parsed_id))
 
         events = memory_service.list_events_for_memory(parsed_id)
 
@@ -665,17 +701,20 @@ def get_memory_history(
 )
 def process_experience(
     request: ExperienceRequest,
+    raw_request: Request,
     background_tasks: BackgroundTasks,
     orchestrator: MemoryOrchestrator = Depends(get_memory_orchestrator),
     dream_orchestrator: DreamOrchestrator | None = Depends(get_dream_orchestrator),
 ) -> OrchestrationResponse:
     """Evaluate an experience and store it when safe."""
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
 
     try:
         result = orchestrator.process(
             request.content,
             source=request.source,
             scope=request.scope,
+            tenant_id=tenant_id,
             memory_type=request.memory_type,
             importance=request.importance,
             confidence=request.confidence,
@@ -692,6 +731,7 @@ def process_experience(
                 _run_dream_for_new_memory,
                 dream_orchestrator,
                 str(result.memory.memory_id),
+                tenant_id,
             )
 
         return OrchestrationResponse(
@@ -834,10 +874,12 @@ def run_dream(
 )
 def search_memories(
     request: MemorySearchRequest,
+    raw_request: Request,
     memory_service: PersistentMemoryService = Depends(get_memory_service),
     vector_index: VectorIndex | None = Depends(get_vector_index),
 ) -> MemorySearchResponse:
     """Retrieve semantically similar memories and validate them canonically."""
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
 
     if vector_index is None:
         raise HTTPException(
@@ -849,12 +891,16 @@ def search_memories(
         )
 
     try:
-        candidates = vector_index.search(
-            request.query,
-            scope=request.scope,
-            limit=request.limit,
-            score_threshold=request.score_threshold,
-        )
+        import inspect
+
+        search_kwargs: dict[str, Any] = {
+            "scope": request.scope,
+            "limit": request.limit,
+            "score_threshold": request.score_threshold,
+        }
+        if "tenant_id" in inspect.signature(vector_index.search).parameters:
+            search_kwargs["tenant_id"] = tenant_id
+        candidates = vector_index.search(request.query, **search_kwargs)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -876,6 +922,8 @@ def search_memories(
             continue
 
         # SQLite is authoritative.
+        if getattr(memory, "tenant_id", "default") != tenant_id:
+            continue
         if memory.status.value != "active":
             continue
 
@@ -903,12 +951,14 @@ def search_memories(
 )
 def retrieve_memories(
     request: MemorySearchRequest,
+    raw_request: Request,
     memory_service: PersistentMemoryService = Depends(get_memory_service),
     vector_index: VectorIndex | None = Depends(get_vector_index),
     synchronizer: IndexSynchronizer | None = Depends(get_index_synchronizer),
     evidence_registry: Any = Depends(get_evidence_registry),
 ) -> MemoryRetrieveResponse:
     """Assemble semantic seeds, graph neighbors, and verified evidence."""
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
     if vector_index is None or synchronizer is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -925,6 +975,7 @@ def retrieve_memories(
         output = engine.retrieve(
             request.query,
             scope=request.scope,
+            tenant_id=tenant_id,
             limit=request.limit,
             score_threshold=request.score_threshold,
             max_context_tokens=request.max_context_tokens,
@@ -979,14 +1030,17 @@ def retrieve_memories(
 )
 def ingest_conversation(
     request: ConversationIngestRequest,
+    raw_request: Request,
     background_tasks: BackgroundTasks,
     orchestrator: MemoryOrchestrator = Depends(get_memory_orchestrator),
     dream_orchestrator: DreamOrchestrator | None = Depends(get_dream_orchestrator),
 ) -> ConversationIngestResponse:
     """Segment a multi-turn conversation into episodes, memories, and entities."""
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
     res = orchestrator.process_conversation(
         request.conversation,
         scope=request.scope,
+        tenant_id=tenant_id,
         source=request.source,
         max_turns_per_episode=request.max_turns_per_episode,
     )
@@ -997,6 +1051,7 @@ def ingest_conversation(
                     _run_dream_for_new_memory,
                     dream_orchestrator,
                     str(ep["memory_id"]),
+                    tenant_id,
                 )
     return ConversationIngestResponse(
         scope=res.scope,
@@ -1021,18 +1076,22 @@ def ingest_conversation(
 )
 def get_memory_neighborhood_graph(
     memory_id: str,
+    raw_request: Request,
     scope: str = Query(default="user"),
     memory_service: PersistentMemoryService = Depends(get_memory_service),
 ) -> MemoryGraphResponse:
     """Return the local subgraph centered around a specific memory."""
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
     try:
         center = memory_service.get(MemoryId(value=memory_id))
+        if getattr(center, "tenant_id", "default") != tenant_id:
+            raise KeyError(memory_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid memory ID") from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Memory not found") from exc
 
-    full = get_memory_graph(scope=center.scope, limit=300, memory_service=memory_service)
+    full = get_memory_graph(raw_request=raw_request, scope=center.scope, limit=300, memory_service=memory_service)
     cid = str(center.memory_id)
     neighbor_ids = {cid}
     for edge in full.edges:
@@ -1057,11 +1116,13 @@ def get_memory_neighborhood_graph(
     tags=["Dream Engine"],
 )
 def trigger_dream(
+    raw_request: Request,
     request: DreamTriggerRequest | None = None,
     memory_service: PersistentMemoryService = Depends(get_memory_service),
     orchestrator: DreamOrchestrator | None = Depends(get_dream_orchestrator),
 ) -> DreamTriggerResponse:
     """Trigger an async-capable Dream consolidation pass (with optional duplicate auto-merge)."""
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
     req = request or DreamTriggerRequest()
     active_orch = orchestrator
     if active_orch is None:
@@ -1080,6 +1141,7 @@ def trigger_dream(
     triggers = ("auto_consolidate",) if req.auto_consolidate else ()
     active_orch.queue.enqueue(
         DreamJob(
+            tenant_id=tenant_id,
             target_memory_ids=tuple(req.target_memory_ids),
             trigger_event_ids=triggers,
         )
@@ -1159,6 +1221,7 @@ def _sanitize_memory_text(text: str) -> str:
 )
 def memory_chat(
     request: ChatRequest,
+    raw_request: Request,
     memory_service: PersistentMemoryService = Depends(get_memory_service),
     evidence_registry: Any = Depends(get_evidence_registry),
     orchestrator: MemoryOrchestrator = Depends(get_memory_orchestrator),
@@ -1169,6 +1232,8 @@ def memory_chat(
     """Retrieve memories first, generate an LLM answer, then ingest the user turn."""
     import logging
     import time
+
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
 
     chat_logger = logging.getLogger(__name__)
     cleaned_message = request.message.strip()
@@ -1188,6 +1253,7 @@ def memory_chat(
     retrieved = engine.retrieve(
         cleaned_message,
         scope=request.scope,
+        tenant_id=tenant_id,
         limit=5,
         max_context_tokens=request.max_context_tokens,
     )
@@ -1244,6 +1310,7 @@ def memory_chat(
         orchestrator.process_conversation(
             cleaned_message,
             scope=request.scope,
+            tenant_id=tenant_id,
             source=source_tag,
         )
         ingest_assistant = os.getenv("MEMORY_CHAT_INGEST_ASSISTANT", "false").strip().lower() in {
@@ -1254,6 +1321,7 @@ def memory_chat(
                 answer,
                 source="assistant",
                 scope=request.scope,
+                tenant_id=tenant_id,
                 confidence=0.45,
                 importance=0.4,
             )

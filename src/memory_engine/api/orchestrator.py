@@ -91,21 +91,26 @@ class MemoryOrchestrator:
                 except Exception:
                     pass
 
-    def _candidate_existing_memories(self, content: str, scope: str) -> tuple[Memory, ...]:
-        """Fetch existing active memories in scope, using vector pre-filter when indexed."""
+    def _candidate_existing_memories(
+        self,
+        content: str,
+        scope: str,
+        tenant_id: str = "default",
+    ) -> tuple[Memory, ...]:
+        """Fetch existing active memories in tenant+scope, using vector pre-filter when indexed."""
         synchronizer = getattr(self.memory_service, "index_synchronizer", None)
         vector_index = synchronizer.vector_index if synchronizer is not None else None
         if vector_index is not None:
             try:
-                hits = vector_index.search(content, scope=scope, limit=25)
+                hits = vector_index.search(content, scope=scope, tenant_id=tenant_id, limit=25)
                 found: list[Memory] = []
                 for hit in hits:
                     mid = hit.get("memory_id")
                     if not mid:
                         continue
                     try:
-                        mem = self.memory_service.get(MemoryId(value=str(mid)))
-                        if mem.scope == scope:
+                        mem = self.memory_service.get(MemoryId(value=str(mid)), tenant_id=tenant_id)
+                        if mem.scope == scope and mem.tenant_id == tenant_id:
                             found.append(mem)
                     except (KeyError, ValueError):
                         continue
@@ -116,7 +121,7 @@ class MemoryOrchestrator:
 
         return tuple(
             memory
-            for memory in self.memory_service.list_memories()
+            for memory in self.memory_service.list_memories(tenant_id=tenant_id)
             if memory.scope == scope
         )
 
@@ -126,6 +131,7 @@ class MemoryOrchestrator:
         *,
         source: str = "conversation",
         scope: str = "user",
+        tenant_id: str = "default",
         memory_type=None,
         importance: float = 0.5,
         confidence: float = 0.7,
@@ -141,7 +147,7 @@ class MemoryOrchestrator:
         extracted_entities: tuple[Entity, ...] = ()
         temporal_bounds = self.temporal_extractor.extract(content) if auto_extract else None
         if auto_extract and not entity_ids:
-            extracted_entities = self.entity_extractor.extract(content, scope=scope)
+            extracted_entities = self.entity_extractor.extract(content, scope=scope, tenant_id=tenant_id)
             entity_ids = tuple(e.entity_id for e in extracted_entities)
 
         selected_type = memory_type or (
@@ -163,7 +169,11 @@ class MemoryOrchestrator:
             entity_ids=entity_ids,
         )
 
-        existing_memories = self._candidate_existing_memories(candidate.content, candidate.scope)
+        existing_memories = self._candidate_existing_memories(
+            candidate.content,
+            candidate.scope,
+            tenant_id=tenant_id,
+        )
 
         decision: JEVDecision = self.jev.evaluate(
             candidate,
@@ -285,6 +295,7 @@ class MemoryOrchestrator:
             importance=candidate.importance,
             confidence=candidate.confidence,
             scope=candidate.scope,
+            tenant_id=tenant_id,
             entity_ids=entity_ids,
             supersedes=supersedes,
             metadata={
@@ -347,6 +358,7 @@ class MemoryOrchestrator:
         conversation_text: str,
         *,
         scope: str = "user",
+        tenant_id: str = "default",
         source: str = "conversation",
         max_turns_per_episode: int = 2,
     ) -> ConversationIngestionResult:
@@ -354,6 +366,7 @@ class MemoryOrchestrator:
         drafts = self.episode_segmenter.segment(
             conversation_text,
             scope=scope,
+            tenant_id=tenant_id,
             max_turns_per_episode=max_turns_per_episode,
         )
         all_entities: dict[str, Entity] = {}
@@ -368,6 +381,7 @@ class MemoryOrchestrator:
                 draft.content,
                 source=source,
                 scope=scope,
+                tenant_id=tenant_id,
                 memory_type=draft.memory_type,
                 importance=draft.importance,
                 confidence=draft.confidence,

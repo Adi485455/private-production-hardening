@@ -59,6 +59,7 @@ class Entity:
     name: str
     entity_type: str
     scope: str = "user"
+    tenant_id: str = "default"
     aliases: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -117,6 +118,7 @@ class Memory:
     confidence: float = 0.5
 
     scope: str = "user"
+    tenant_id: str = "default"
     entity_ids: tuple[EntityId, ...] = ()
     supersedes: tuple[MemoryId, ...] = ()
 

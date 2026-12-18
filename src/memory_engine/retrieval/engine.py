@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import inspect
 from typing import Any
 
 from memory_engine.formation.extractor import EntityExtractor
@@ -61,6 +62,7 @@ class RetrievalEngine:
         query: str,
         *,
         scope: str = "user",
+        tenant_id: str = "default",
         limit: int = 10,
         score_threshold: float | None = None,
         max_context_tokens: int = 3000,
@@ -74,12 +76,14 @@ class RetrievalEngine:
         vector_ranks: dict[str, int] = {}
         vector_scores: dict[str, float] = {}
         if self.vector_index is not None:
-            seeds = self.vector_index.search(
-                query,
-                scope=scope,
-                limit=candidate_limit,
-                score_threshold=score_threshold,
-            )
+            vec_kwargs: dict[str, Any] = {
+                "scope": scope,
+                "limit": candidate_limit,
+                "score_threshold": score_threshold,
+            }
+            if "tenant_id" in inspect.signature(self.vector_index.search).parameters:
+                vec_kwargs["tenant_id"] = tenant_id
+            seeds = self.vector_index.search(query, **vec_kwargs)
             for idx, row in enumerate(seeds, start=1):
                 mid = str(row.get("memory_id") or "")
                 if mid:
@@ -92,11 +96,10 @@ class RetrievalEngine:
             seed_ids = list(vector_ranks.keys())[:10]
             rank_counter = 1
             if seed_ids:
-                for row in self.graph_index.expand_from_memories(
-                    seed_ids,
-                    scope=scope,
-                    limit=candidate_limit,
-                ):
+                exp_kwargs: dict[str, Any] = {"scope": scope, "limit": candidate_limit}
+                if "tenant_id" in inspect.signature(self.graph_index.expand_from_memories).parameters:
+                    exp_kwargs["tenant_id"] = tenant_id
+                for row in self.graph_index.expand_from_memories(seed_ids, **exp_kwargs):
                     mid = str(row.get("memory_id") or "")
                     if mid and mid not in graph_ranks:
                         graph_ranks[mid] = rank_counter
@@ -104,13 +107,13 @@ class RetrievalEngine:
 
             # Entity-seeded graph lookup
             if hasattr(self.graph_index, "search_related_memories"):
-                query_entities = self.entity_extractor.extract(query, scope=scope)
+                query_entities = self.entity_extractor.extract(query, scope=scope, tenant_id=tenant_id)
+                rel_params = inspect.signature(self.graph_index.search_related_memories).parameters
                 for ent in query_entities:
-                    for row in self.graph_index.search_related_memories(
-                        str(ent.entity_id),
-                        scope=scope,
-                        limit=limit,
-                    ):
+                    rel_kwargs: dict[str, Any] = {"scope": scope, "limit": limit}
+                    if "tenant_id" in rel_params:
+                        rel_kwargs["tenant_id"] = tenant_id
+                    for row in self.graph_index.search_related_memories(str(ent.entity_id), **rel_kwargs):
                         mid = str(row.get("memory_id") or "")
                         if mid and mid not in graph_ranks:
                             graph_ranks[mid] = rank_counter
@@ -121,7 +124,7 @@ class RetrievalEngine:
         if not all_ids and self.vector_index is None:
             q_tokens = {w for w in query.casefold().split() if len(w) > 2}
             scored_fallback: list[tuple[float, str]] = []
-            for mem in self.memory_service.list_memories():
+            for mem in self._list_tenant_memories(tenant_id):
                 if mem.scope != scope or mem.status != MemoryStatus.ACTIVE:
                     continue
                 m_tokens = set(mem.content.casefold().split())
@@ -138,11 +141,11 @@ class RetrievalEngine:
         scored_items: list[tuple[float, RankedMemoryResult]] = []
         for mid in all_ids:
             try:
-                memory = self.memory_service.get(MemoryId(value=mid))
+                memory = self._get_tenant_memory(MemoryId(value=mid), tenant_id)
             except (KeyError, ValueError):
                 continue
 
-            if memory.status != MemoryStatus.ACTIVE or memory.scope != scope:
+            if memory.tenant_id != tenant_id or memory.status != MemoryStatus.ACTIVE or memory.scope != scope:
                 continue
             if memory.valid_until is not None and memory.valid_until < now:
                 continue
@@ -231,7 +234,7 @@ class RetrievalEngine:
         context = "".join(blocks)
         all_scope_chars = sum(
             len(m.content)
-            for m in self.memory_service.list_memories()
+            for m in self._list_tenant_memories(tenant_id)
             if m.scope == scope and m.status == MemoryStatus.ACTIVE
         )
         raw_tokens = max(1, all_scope_chars // 4)
@@ -243,4 +246,20 @@ class RetrievalEngine:
             context_truncated=context_truncated,
             raw_history_tokens_estimate=raw_tokens,
             context_tokens_estimate=ctx_tokens,
+        )
+
+    def _get_tenant_memory(self, memory_id: MemoryId, tenant_id: str) -> Any:
+        if "tenant_id" in inspect.signature(self.memory_service.get).parameters:
+            return self.memory_service.get(memory_id, tenant_id=tenant_id)
+        mem = self.memory_service.get(memory_id)
+        if getattr(mem, "tenant_id", "default") != tenant_id:
+            raise KeyError(str(memory_id))
+        return mem
+
+    def _list_tenant_memories(self, tenant_id: str) -> tuple[Any, ...]:
+        if "tenant_id" in inspect.signature(self.memory_service.list_memories).parameters:
+            return self.memory_service.list_memories(tenant_id=tenant_id)
+        return tuple(
+            m for m in self.memory_service.list_memories()
+            if getattr(m, "tenant_id", "default") == tenant_id
         )

@@ -47,7 +47,12 @@ class VectorIndex:
             ),
         )
 
-        # Payload indexes accelerate scope/status filtering.
+        # Payload indexes accelerate tenant/scope/status filtering.
+        self.client.create_payload_index(
+            collection_name=self.collection_name,
+            field_name="tenant_id",
+            field_schema=models.PayloadSchemaType.KEYWORD,
+        )
         self.client.create_payload_index(
             collection_name=self.collection_name,
             field_name="scope",
@@ -74,6 +79,7 @@ class VectorIndex:
             "memory_type": memory.memory_type.value,
             "status": memory.status.value,
             "version": memory.version,
+            "tenant_id": memory.tenant_id,
             "scope": memory.scope,
             "importance": memory.importance,
             "confidence": memory.confidence,
@@ -115,11 +121,12 @@ class VectorIndex:
         query: str,
         *,
         scope: str = "user",
+        tenant_id: str = "default",
         limit: int = 10,
         include_inactive: bool = False,
         score_threshold: float | None = None,
     ) -> list[dict[str, Any]]:
-        """Find semantically similar memories in the requested scope."""
+        """Find semantically similar memories in the requested tenant and scope."""
         if not query.strip():
             raise ValueError("Search query cannot be empty")
 
@@ -128,9 +135,13 @@ class VectorIndex:
 
         filters: list[models.Condition] = [
             models.FieldCondition(
+                key="tenant_id",
+                match=models.MatchValue(value=tenant_id),
+            ),
+            models.FieldCondition(
                 key="scope",
                 match=models.MatchValue(value=scope),
-            )
+            ),
         ]
 
         if not include_inactive:

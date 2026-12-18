@@ -78,14 +78,14 @@ class EntityExtractor:
     }
 
     @staticmethod
-    def deterministic_entity_id(name: str, scope: str = "user") -> EntityId:
-        """Generate a stable UUIDv5 EntityId for a normalized entity name."""
+    def deterministic_entity_id(name: str, scope: str = "user", *, tenant_id: str = "default") -> EntityId:
+        """Generate a stable UUIDv5 EntityId for a normalized entity name within a tenant/scope."""
         normalized = " ".join(name.casefold().split())
         return EntityId(
-            value=str(uuid5(NAMESPACE_URL, f"cognitive-entity:{scope}:{normalized}"))
+            value=str(uuid5(NAMESPACE_URL, f"cognitive-entity:{tenant_id}:{scope}:{normalized}"))
         )
 
-    def extract(self, text: str, *, scope: str = "user") -> tuple[Entity, ...]:
+    def extract(self, text: str, *, scope: str = "user", tenant_id: str = "default") -> tuple[Entity, ...]:
         """Extract canonical Entity objects from raw text."""
         found: dict[str, Entity] = {}
 
@@ -104,12 +104,13 @@ class EntityExtractor:
                     display = "Qdrant"
                 elif keyword == "sqlite":
                     display = "SQLite"
-                eid = self.deterministic_entity_id(display, scope=scope)
+                eid = self.deterministic_entity_id(display, scope=scope, tenant_id=tenant_id)
                 found[str(eid)] = Entity(
                     entity_id=eid,
                     name=display,
                     entity_type=entity_type,
                     scope=scope,
+                    tenant_id=tenant_id,
                     aliases=(keyword,),
                 )
 
@@ -120,7 +121,7 @@ class EntityExtractor:
             if all(p in self.STOP_PROPER for p in parts):
                 continue
             entity_type = "project" if parts[0].lower() in {"project", "team", "app", "service"} else "entity"
-            eid = self.deterministic_entity_id(phrase, scope=scope)
+            eid = self.deterministic_entity_id(phrase, scope=scope, tenant_id=tenant_id)
             found.setdefault(
                 str(eid),
                 Entity(
@@ -128,6 +129,7 @@ class EntityExtractor:
                     name=phrase,
                     entity_type=entity_type,
                     scope=scope,
+                    tenant_id=tenant_id,
                 ),
             )
 
@@ -136,7 +138,7 @@ class EntityExtractor:
             word = match.group(1).strip()
             if word in self.STOP_PROPER:
                 continue
-            eid = self.deterministic_entity_id(word, scope=scope)
+            eid = self.deterministic_entity_id(word, scope=scope, tenant_id=tenant_id)
             found.setdefault(
                 str(eid),
                 Entity(
@@ -144,6 +146,7 @@ class EntityExtractor:
                     name=word,
                     entity_type="concept",
                     scope=scope,
+                    tenant_id=tenant_id,
                 ),
             )
 
@@ -227,6 +230,7 @@ class EpisodeSegmenter:
         conversation_text: str,
         *,
         scope: str = "user",
+        tenant_id: str = "default",
         max_turns_per_episode: int = 2,
     ) -> list[EpisodeDraft]:
         """Segment a conversation transcript into EpisodeDraft objects."""
@@ -256,7 +260,7 @@ class EpisodeSegmenter:
             if not combined:
                 continue
 
-            entities = self.entity_extractor.extract(combined, scope=scope)
+            entities = self.entity_extractor.extract(combined, scope=scope, tenant_id=tenant_id)
             temporal = self.temporal_extractor.extract(combined)
             memory_type = temporal.memory_type_hint or (
                 MemoryType.EPISODIC if len(chunk) > 1 else MemoryType.SEMANTIC

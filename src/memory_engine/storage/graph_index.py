@@ -41,6 +41,7 @@ class GraphIndex:
                 m.memory_type = $memory_type,
                 m.status = $status,
                 m.version = $version,
+                m.tenant_id = $tenant_id,
                 m.scope = $scope,
                 m.importance = $importance,
                 m.confidence = $confidence,
@@ -52,6 +53,7 @@ class GraphIndex:
                 "memory_type": memory.memory_type.value,
                 "status": memory.status.value,
                 "version": memory.version,
+                "tenant_id": memory.tenant_id,
                 "scope": memory.scope,
                 "importance": memory.importance,
                 "confidence": memory.confidence,
@@ -79,6 +81,7 @@ class GraphIndex:
             MERGE (e:Entity {entity_id: $entity_id})
             SET e.name = $name,
                 e.entity_type = $entity_type,
+                e.tenant_id = $tenant_id,
                 e.scope = $scope,
                 e.aliases = $aliases
             """,
@@ -86,6 +89,7 @@ class GraphIndex:
                 "entity_id": str(entity.entity_id),
                 "name": entity.name,
                 "entity_type": entity.entity_type,
+                "tenant_id": entity.tenant_id,
                 "scope": entity.scope,
                 "aliases": list(entity.aliases),
             },
@@ -184,6 +188,7 @@ class GraphIndex:
         entity_id: str,
         *,
         scope: str = "user",
+        tenant_id: str = "default",
         limit: int = 10,
     ) -> list[dict[str, Any]]:
         """Retrieve active memories linked to a specified entity."""
@@ -193,7 +198,7 @@ class GraphIndex:
         result = self.graph.query(
             """
             MATCH (m:Memory)-[:MENTIONS]->(e:Entity {entity_id: $entity_id})
-            WHERE m.scope = $scope AND m.status = 'active'
+            WHERE m.tenant_id = $tenant_id AND m.scope = $scope AND m.status = 'active'
             RETURN m.memory_id AS memory_id,
                    m.content AS content,
                    m.memory_type AS memory_type,
@@ -203,6 +208,7 @@ class GraphIndex:
             """,
             {
                 "entity_id": entity_id,
+                "tenant_id": tenant_id,
                 "scope": scope,
                 "limit": limit,
             },
@@ -223,6 +229,7 @@ class GraphIndex:
         memory_ids: list[str],
         *,
         scope: str = "user",
+        tenant_id: str | None = None,
         limit: int = 10,
     ) -> list[dict[str, Any]]:
         """Expand semantic seed memories through shared graph entities."""
@@ -231,32 +238,40 @@ class GraphIndex:
         if not memory_ids:
             return []
 
+        tenant_clause = "AND seed.tenant_id = $tenant_id AND m.tenant_id = $tenant_id " if tenant_id is not None else ""
+        params_rel: dict[str, Any] = {"memory_ids": memory_ids, "scope": scope, "limit": limit}
+        if tenant_id is not None:
+            params_rel["tenant_id"] = tenant_id
+
         result = self.graph.query(
-            """
-            MATCH (seed:Memory)-[r:RELATED_TO {status: 'active'}]-(m:Memory)
+            f"""
+            MATCH (seed:Memory)-[r:RELATED_TO {{status: 'active'}}]-(m:Memory)
             WHERE seed.memory_id IN $memory_ids
-              AND seed.scope = $scope AND seed.status = 'active'
+              {tenant_clause}AND seed.scope = $scope AND seed.status = 'active'
               AND m.scope = $scope AND m.status = 'active'
               AND m.memory_id <> seed.memory_id
             RETURN DISTINCT m.memory_id AS memory_id
             LIMIT $limit
             """,
-            {"memory_ids": memory_ids, "scope": scope, "limit": limit},
+            params_rel,
         )
         related_ids = {row[0] for row in result.result_set}
         remaining = max(0, limit - len(related_ids))
         if remaining:
+            params_shared: dict[str, Any] = {"memory_ids": memory_ids, "scope": scope, "limit": remaining}
+            if tenant_id is not None:
+                params_shared["tenant_id"] = tenant_id
             shared = self.graph.query(
-                """
+                f"""
                 MATCH (seed:Memory)-[:MENTIONS]->(e:Entity)<-[:MENTIONS]-(m:Memory)
                 WHERE seed.memory_id IN $memory_ids
-                  AND seed.scope = $scope AND seed.status = 'active'
+                  {tenant_clause}AND seed.scope = $scope AND seed.status = 'active'
                   AND m.scope = $scope AND m.status = 'active'
                   AND m.memory_id <> seed.memory_id
                 RETURN DISTINCT m.memory_id AS memory_id
                 LIMIT $limit
                 """,
-                {"memory_ids": memory_ids, "scope": scope, "limit": remaining},
+                params_shared,
             )
             related_ids.update(row[0] for row in shared.result_set)
         return [{"memory_id": memory_id} for memory_id in sorted(related_ids)[:limit]]

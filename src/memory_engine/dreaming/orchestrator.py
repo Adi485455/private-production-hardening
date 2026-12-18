@@ -115,7 +115,10 @@ class DreamOrchestrator:
 
     def _execute(self, running: DreamJob) -> DreamExecution:
         """Run the workflow for a job that has already been claimed."""
-        memories = self.memory_service.list_memories()
+        memories = [
+            m for m in self.memory_service.list_memories()
+            if getattr(m, "tenant_id", "default") == running.tenant_id
+        ]
 
         selected = self.selector.select(memories, running)
 
@@ -143,6 +146,7 @@ class DreamOrchestrator:
                 if (
                     primary.status != MemoryStatus.ACTIVE
                     or duplicate.status != MemoryStatus.ACTIVE
+                    or primary.tenant_id != duplicate.tenant_id
                     or primary.scope != duplicate.scope
                 ):
                     continue
@@ -179,6 +183,7 @@ class DreamOrchestrator:
             if (
                 first.status != MemoryStatus.ACTIVE
                 or second.status != MemoryStatus.ACTIVE
+                or first.tenant_id != second.tenant_id
                 or first.scope != second.scope
             ):
                 continue

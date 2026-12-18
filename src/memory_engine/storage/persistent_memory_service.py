@@ -151,15 +151,25 @@ class PersistentMemoryService:
                         pass
             return memory
 
-    def get(self, memory_id: MemoryId) -> Memory:
-        """Retrieve a canonical memory."""
+    def get(self, memory_id: MemoryId, *, tenant_id: str | None = None) -> Memory:
+        """Retrieve a canonical memory, optionally enforcing tenant_id."""
         with self._lock:
-            return self.repository.get(memory_id)
+            if tenant_id is not None and self._sqlite_mode:
+                return self.repository.get(memory_id, tenant_id=tenant_id)
+            mem = self.repository.get(memory_id)
+            if tenant_id is not None and mem.tenant_id != tenant_id:
+                raise KeyError(f"Memory not found: {memory_id}")
+            return mem
 
-    def list_memories(self) -> tuple[Memory, ...]:
-        """Return all canonical memories."""
+    def list_memories(self, *, tenant_id: str | None = None) -> tuple[Memory, ...]:
+        """Return canonical memories, optionally filtered by tenant_id."""
         with self._lock:
-            return self.repository.list_memories()
+            if tenant_id is not None and self._sqlite_mode:
+                return self.repository.list_memories(tenant_id=tenant_id)
+            memories = self.repository.list_memories()
+            if tenant_id is not None:
+                return tuple(m for m in memories if m.tenant_id == tenant_id)
+            return memories
 
     def record_dream_relationship(
         self,
