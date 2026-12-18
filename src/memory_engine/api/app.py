@@ -1206,12 +1206,26 @@ def get_latest_evaluation() -> dict[str, Any]:
 # Memory-Powered Chat
 # ---------------------------------------------------------------------
 
-def _sanitize_memory_text(text: str) -> str:
-    """Prevent retrieved memory text from closing the untrusted data block."""
-    return (
-        text.replace("</retrieved_memories>", "[/retrieved_memories]")
+def configured_max_chars_per_memory() -> int:
+    value = int(os.getenv("MEMORY_PROMPT_MAX_CHARS_PER_MEMORY", "800"))
+    if value < 50:
+        raise ValueError("MEMORY_PROMPT_MAX_CHARS_PER_MEMORY must be at least 50.")
+    return value
+
+
+def _sanitize_memory_text(text: str, *, max_chars: int | None = None) -> str:
+    """Strip control sequences, escape delimiters, and cap per-memory length."""
+    import re
+
+    limit = max_chars if max_chars is not None else configured_max_chars_per_memory()
+    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
+    cleaned = (
+        cleaned.replace("</retrieved_memories>", "[/retrieved_memories]")
         .replace("<retrieved_memories>", "[retrieved_memories]")
     )
+    if len(cleaned) > limit:
+        cleaned = cleaned[:limit] + "..."
+    return cleaned
 
 
 @app.post(
