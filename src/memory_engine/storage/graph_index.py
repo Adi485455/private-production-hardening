@@ -68,14 +68,15 @@ class GraphIndex:
         for entity_id in memory.entity_ids:
             self.graph.query(
                 """
-                MERGE (e:Entity {entity_id: $entity_id})
+                MERGE (e:Entity {entity_id: $entity_id, tenant_id: $tenant_id})
                 WITH e
-                MATCH (m:Memory {memory_id: $memory_id})
+                MATCH (m:Memory {memory_id: $memory_id, tenant_id: $tenant_id})
                 MERGE (m)-[:MENTIONS]->(e)
                 """,
                 {
                     "entity_id": str(entity_id),
-                    "memory_id": str(memory.memory_id),
+                    "memory_id": str(memory_id) if False else str(memory.memory_id),
+                    "tenant_id": memory.tenant_id,
                 },
             )
 
@@ -83,7 +84,7 @@ class GraphIndex:
         """Create or update a canonical entity node."""
         self.graph.query(
             """
-            MERGE (e:Entity {entity_id: $entity_id})
+            MERGE (e:Entity {entity_id: $entity_id, tenant_id: $tenant_id})
             SET e.name = $name,
                 e.entity_type = $entity_type,
                 e.tenant_id = $tenant_id,
@@ -204,7 +205,7 @@ class GraphIndex:
 
         result = self.graph.query(
             """
-            MATCH (m:Memory)-[:MENTIONS]->(e:Entity {entity_id: $entity_id})
+            MATCH (m:Memory)-[:MENTIONS]->(e:Entity {entity_id: $entity_id, tenant_id: $tenant_id})
             WHERE m.tenant_id = $tenant_id AND m.scope = $scope AND m.status = 'active'
             RETURN m.memory_id AS memory_id,
                    m.content AS content,

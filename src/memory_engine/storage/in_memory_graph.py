@@ -37,8 +37,9 @@ class EmbeddedGraphIndex:
             }
             for eid in memory.entity_ids:
                 eid_str = str(eid)
+                ent_key = f"{memory.tenant_id}:{eid_str}"
                 self._entities.setdefault(
-                    eid_str,
+                    ent_key,
                     {
                         "entity_id": eid_str,
                         "name": eid_str[:8],
@@ -48,12 +49,13 @@ class EmbeddedGraphIndex:
                         "aliases": [],
                     },
                 )
-                self._mentions.add((mid, eid_str))
+                self._mentions.add((mid, ent_key))
 
     def upsert_entity(self, entity: Entity) -> None:
         with self._lock:
             eid = str(entity.entity_id)
-            self._entities[eid] = {
+            ent_key = f"{entity.tenant_id}:{eid}"
+            self._entities[ent_key] = {
                 "entity_id": eid,
                 "name": entity.name,
                 "entity_type": entity.entity_type,
@@ -125,9 +127,10 @@ class EmbeddedGraphIndex:
         if limit < 1:
             raise ValueError("limit must be at least 1")
         with self._lock:
+            target_key = f"{tenant_id}:{entity_id}"
             results = []
             for mid, eid in self._mentions:
-                if eid != entity_id:
+                if eid != target_key:
                     continue
                 mem = self._memories.get(mid)
                 if mem and mem.get("tenant_id", "default") == tenant_id and mem["scope"] == scope and mem["status"] == "active":
