@@ -50,6 +50,18 @@ def test_http_hardening_headers_size_limit_prod_docs_and_trusted_proxies(tmp_pat
             assert client.get("/v1/memories", headers={"X-Forwarded-For": "1.1.1.1"}).status_code == 200
             # Even with a different spoofed X-Forwarded-For, direct IP 'testclient' is rate-limited
             assert client.get("/v1/memories", headers={"X-Forwarded-For": "2.2.2.2"}).status_code == 429
+
+            # 5. Trusted proxy picks rightmost untrusted hop, ignoring spoofed leftmost IPs
+            get_rate_limiter().reset()
+            monkeypatch.setenv("MEMORY_TRUSTED_PROXIES", "testclient,10.0.0.1")
+            assert client.get(
+                "/v1/memories",
+                headers={"X-Forwarded-For": "9.9.9.9, 198.51.100.5, 10.0.0.1"},
+            ).status_code == 200
+            assert client.get(
+                "/v1/memories",
+                headers={"X-Forwarded-For": "8.8.8.8, 198.51.100.5, 10.0.0.1"},
+            ).status_code == 429
     finally:
         app.dependency_overrides.clear()
         get_rate_limiter().reset()

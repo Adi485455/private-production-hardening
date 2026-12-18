@@ -168,6 +168,7 @@ def configured_max_request_bytes() -> int:
 
 
 def _extract_client_ip(request: Request) -> str:
+    """Return the rightmost untrusted IP from X-Forwarded-For when direct peer is trusted."""
     direct_ip = request.client.host if request.client else "unknown"
     default_proxies = "127.0.0.1,::1" if configured_memory_env() == "production" else "127.0.0.1,::1,testclient"
     trusted = {
@@ -175,11 +176,14 @@ def _extract_client_ip(request: Request) -> str:
         for p in os.getenv("MEMORY_TRUSTED_PROXIES", default_proxies).split(",")
         if p.strip()
     }
-    if direct_ip in trusted:
-        forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-        if forwarded:
-            return forwarded
-    return direct_ip
+    if direct_ip not in trusted:
+        return direct_ip
+    xff = request.headers.get("X-Forwarded-For", "")
+    hops = [h.strip() for h in xff.split(",") if h.strip()]
+    for hop in reversed(hops):
+        if hop not in trusted:
+            return hop
+    return hops[0] if hops else direct_ip
 
 
 class SecurityHeadersAndHardeningMiddleware(BaseHTTPMiddleware):
@@ -258,7 +262,7 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
 
             matched_tenant = _resolve_env_api_key(api_key, configured_keys) if (api_key and configured_keys) else None
             scopes: frozenset[str] = frozenset({"read", "write", "tenant_admin", "platform_admin", "admin"})
-            rate_key_id = "env"
+            rate_key_id = f"env:{hashlib.sha256(api_key.encode('utf-8')).hexdigest()[:16]}" if api_key else "env"
 
             if matched_tenant is None and key_store is not None and api_key:
                 principal = key_store.verify_key(api_key)
