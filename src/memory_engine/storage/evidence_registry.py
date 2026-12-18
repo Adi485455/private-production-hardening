@@ -42,16 +42,17 @@ class EvidenceRegistry:
         raw_content: bytes,
         *,
         source: str,
+        tenant_id: str = "default",
         source_uri: str | None = None,
         source_span: str | None = None,
         observed_at: datetime | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> Evidence:
-        """Write raw bytes to ObjectStore and build an uncommitted Evidence record."""
+        """Write raw bytes to ObjectStore under tenant_id and build uncommitted Evidence."""
         if not isinstance(raw_content, bytes):
             raise TypeError("Evidence content must be bytes")
         timestamp = observed_at or datetime.now(timezone.utc)
-        content_hash = self._object_store.put(raw_content)
+        content_hash = self._object_store.put(raw_content, tenant_id=tenant_id)
         return Evidence(
             evidence_id=EvidenceId.new(),
             source=source,
@@ -172,10 +173,11 @@ class EvidenceRegistry:
 
             return self._deserialize(key, records[key])
 
-    def get_content(self, evidence_id: EvidenceId) -> bytes:
+    def get_content(self, evidence_id: EvidenceId, *, tenant_id: str = "default") -> bytes:
         """Retrieve and verify the original evidence bytes."""
         evidence = self.get(evidence_id)
-        content = self._object_store.get(evidence.content_hash)
+        ev_tenant = str(evidence.metadata.get("tenant_id", tenant_id))
+        content = self._object_store.get(evidence.content_hash, tenant_id=ev_tenant)
 
         return content
 

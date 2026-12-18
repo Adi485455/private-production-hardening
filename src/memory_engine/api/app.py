@@ -268,8 +268,10 @@ def create_memory(
             evidence = evidence_registry.prepare(
                 request.content.encode("utf-8"),
                 source=request.source,
+                tenant_id=tenant_id,
                 metadata={
                     "scope": request.scope,
+                    "tenant_id": tenant_id,
                     **request.metadata,
                 },
             )

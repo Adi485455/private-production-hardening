@@ -218,9 +218,11 @@ class MemoryOrchestrator:
             evidence = self.evidence_registry.prepare(
                 candidate.content.encode("utf-8"),
                 source=candidate.source,
+                tenant_id=tenant_id,
                 metadata={
                     **candidate.metadata,
                     "scope": candidate.scope,
+                    "tenant_id": tenant_id,
                     "source_event_id": candidate.source_event_id,
                 },
             )
