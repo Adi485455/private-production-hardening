@@ -2,7 +2,7 @@
 
 A provenance-preserving, multi-layered cognitive memory system for LLM agents. It combines a canonical SQLite memory store and immutable content-addressed evidence with derived Qdrant vector and FalkorDB/embedded graph indexes, hybrid Reciprocal Rank Fusion (RRF) retrieval, asynchronous Dream consolidation, and an interactive Studio UI.
 
-> **Test Status:** **250 passed, 2 skipped** across Phases 1–6 (`.venv/bin/python -m pytest tests/ -q`; 2 opt-in live provider tests skip unless `RUN_LIVE_TESTS=1`).
+> **Test Status:** **268 passed, 2 skipped** across Phases 1–6 (`.venv/bin/python -m pytest tests/ -q`; 2 opt-in live provider tests skip unless `RUN_LIVE_TESTS=1`).
 
 ---
 
@@ -110,6 +110,10 @@ docker compose up --build
 | `POST` | `/v1/experiences` | Process an experience through extraction + JEV + canonical persistence |
 | `POST` | `/v1/conversations/ingest` | Segment a multi-turn conversation into episodes, memories, and entities |
 | `POST` | `/v1/chat` | Retrieve memories first, generate LLM answer (Gemini/Groq), then ingest user turn |
+| `POST` | `/v1/admin/keys` | Create a salted-hash API key for a tenant (`admin` scope) |
+| `GET` | `/v1/admin/keys` | List API key metadata (`admin` scope) |
+| `POST` | `/v1/admin/keys/{key_id}/revoke` | Revoke an active API key (`admin` scope) |
+| `POST` | `/v1/admin/keys/{key_id}/rotate` | Rotate an active API key (`admin` scope) |
 | `POST` | `/v1/memories/search` | Vector-only semantic search via Qdrant |
 | `POST` | `/v1/memories/retrieve` | Hybrid Graph-Vector RRF retrieval + verified evidence + RAG context |
 | `POST` | `/v1/dreams/run` | Enqueue and run one Dream pass (requires `get_dream_orchestrator`) |
@@ -148,10 +152,16 @@ docker compose up --build
 | `GEMINI_API_KEY` | empty | API key for `GeminiJEVAdapter` and `GeminiChatProvider` |
 | `GROQ_API_KEY` | empty | API key for `GroqChatProvider` |
 | `TYPESAFE_API_KEY` | empty | API key for `TypeSafeJEVAdapter` |
-| `MEMORY_API_KEYS` | empty | Comma-separated `X-API-Key` values; when set, non-public routes require a valid key (`401` otherwise) |
+| `MEMORY_API_KEYS` | empty | Comma-separated `X-API-Key` values (`raw_key` or `tenant_id:raw_key`); DB keys also supported via `keys_cli.py` |
+| `MEMORY_ENV` | `development` | `development` or `production` (`production` disables `/docs`/`/openapi.json` and requires non-weak API keys) |
+| `MEMORY_MAX_REQUEST_BYTES` | `1048576` | Max HTTP request body size (`413` when exceeded) |
+| `MEMORY_TRUSTED_PROXIES` | `127.0.0.1,::1` | Trusted proxy IPs allowed to supply `X-Forwarded-For` |
+| `MEMORY_PROMPT_MAX_CHARS_PER_MEMORY` | `800` | Max characters per memory injected into LLM prompts |
 | `MEMORY_RATE_LIMIT_REQUESTS` | `120` | Max requests per window per API key (or per IP when auth is off); `0` disables |
 | `MEMORY_RATE_LIMIT_WINDOW_SECONDS` | `60` | Sliding window duration in seconds (`429` + `Retry-After` when exceeded) |
-| `CORS_ORIGINS` | `*` | Comma-separated allowed CORS origins |
+| `MEMORY_TENANT_MAX_MEMORIES` | `0` | Per-tenant max canonical memories (`0` = unlimited; `429` when reached) |
+| `MEMORY_TENANT_MAX_REQUESTS_PER_DAY` | `0` | Per-tenant daily request quota (`0` = unlimited; `429` when reached) |
+| `CORS_ORIGINS` | empty | Comma-separated allowed CORS origins (empty = none) |
 
 ---
 

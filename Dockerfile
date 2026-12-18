@@ -8,11 +8,18 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MEMORY_INDEXING_ENABLED=true \
     MEMORY_INDEX_BACKEND=embedded
 
-COPY pyproject.toml README.md ./
+RUN addgroup --system --gid 10001 appgroup \
+    && adduser --system --uid 10001 --gid 10001 --no-create-home appuser
+
+COPY pyproject.toml README.md requirements.lock ./
 COPY src ./src
 COPY scripts ./scripts
 
-RUN pip install --no-cache-dir -e . httpx
+RUN pip install --no-cache-dir -e . httpx \
+    && mkdir -p /app/.memory_data \
+    && chown -R appuser:appgroup /app/.memory_data
+
+USER appuser
 
 EXPOSE 8000
 
