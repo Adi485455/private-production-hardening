@@ -12,7 +12,7 @@ from uuid import uuid4
 
 logger = logging.getLogger(__name__)
 
-LATEST_SCHEMA_VERSION = 4
+LATEST_SCHEMA_VERSION = 5
 
 
 def normalize_content_hash(content: str) -> str:
@@ -96,6 +96,10 @@ def run_migrations(connection: sqlite3.Connection, *, check_integrity: bool = Fa
     if current_version < 4:
         _apply_v4(connection)
         _record_migration(connection, 4, "multi_tenancy_api_keys_and_quotas")
+
+    if current_version < 5:
+        _apply_v5(connection)
+        _record_migration(connection, 5, "admin_audit_log")
 
     return LATEST_SCHEMA_VERSION
 
@@ -393,5 +397,28 @@ def _apply_v4(connection: sqlite3.Connection) -> None:
             PRIMARY KEY (tenant_id, usage_date)
         )
         """
+    )
+    connection.commit()
+
+
+def _apply_v5(connection: sqlite3.Connection) -> None:
+    """Add append-only admin_audit_log table."""
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS admin_audit_log (
+            audit_id TEXT PRIMARY KEY,
+            actor_key_id TEXT NOT NULL,
+            actor_tenant_id TEXT NOT NULL,
+            actor_role TEXT NOT NULL,
+            action TEXT NOT NULL,
+            target_tenant_id TEXT,
+            target_resource_id TEXT,
+            occurred_at TEXT NOT NULL,
+            details_json TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_admin_audit_time ON admin_audit_log(occurred_at)"
     )
     connection.commit()

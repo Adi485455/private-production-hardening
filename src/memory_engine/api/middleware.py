@@ -143,12 +143,14 @@ def _resolve_env_api_key(provided: str, configured: dict[str, str]) -> str | Non
     return None
 
 
-def _required_scope(method: str, path: str) -> str:
-    if path.startswith("/v1/admin") or path.startswith("/v1/indexes"):
-        return "admin"
+def _required_scopes(method: str, path: str) -> frozenset[str]:
+    if path.startswith("/v1/indexes") or path == "/v1/admin/audit":
+        return frozenset({"platform_admin", "admin"})
+    if path.startswith("/v1/admin"):
+        return frozenset({"tenant_admin", "platform_admin", "admin"})
     if method == "GET" or path in {"/v1/memories/search", "/v1/memories/retrieve"}:
-        return "read"
-    return "write"
+        return frozenset({"read"})
+    return frozenset({"write"})
 
 
 def configured_memory_env() -> str:
@@ -219,7 +221,8 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         if path in PUBLIC_PATHS:
             request.state.tenant_id = "default"
-            request.state.scopes = frozenset({"read", "write", "admin"})
+            request.state.key_id = "anonymous"
+            request.state.scopes = frozenset({"read", "write", "tenant_admin", "platform_admin", "admin"})
             return await call_next(request)
 
         from memory_engine.api.dependencies import get_memory_service
@@ -254,8 +257,8 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
                         )
 
             matched_tenant = _resolve_env_api_key(api_key, configured_keys) if (api_key and configured_keys) else None
-            scopes: frozenset[str] = frozenset({"read", "write", "admin"})
-            rate_key_id = api_key
+            scopes: frozenset[str] = frozenset({"read", "write", "tenant_admin", "platform_admin", "admin"})
+            rate_key_id = "env"
 
             if matched_tenant is None and key_store is not None and api_key:
                 principal = key_store.verify_key(api_key)
@@ -276,19 +279,21 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
                     content={"detail": "Invalid or missing API key"},
                 )
 
-            needed_scope = _required_scope(request.method, path)
-            if needed_scope not in scopes:
+            needed_scopes = _required_scopes(request.method, path)
+            if not (scopes & needed_scopes):
                 return JSONResponse(
                     status_code=403,
-                    content={"detail": f"API key lacks required scope: {needed_scope}"},
+                    content={"detail": f"API key lacks required scope: {sorted(needed_scopes)}"},
                 )
 
             request.state.tenant_id = matched_tenant
+            request.state.key_id = rate_key_id
             request.state.scopes = scopes
             rate_key = f"key:{rate_key_id}"
         else:
             request.state.tenant_id = "default"
-            request.state.scopes = frozenset({"read", "write", "admin"})
+            request.state.key_id = "anonymous"
+            request.state.scopes = frozenset({"read", "write", "tenant_admin", "platform_admin", "admin"})
             client_ip = _extract_client_ip(request)
             rate_key = f"ip:{client_ip}"
 

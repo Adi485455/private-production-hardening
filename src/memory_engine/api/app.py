@@ -1374,16 +1374,34 @@ def memory_chat(
 
 
 # ---------------------------------------------------------------------
-# Admin API Key Management (requires 'admin' scope)
+# Admin API Key Management (tenant_admin = own tenant; platform_admin = all)
 # ---------------------------------------------------------------------
+
+def _actor_context(raw_request: Request) -> tuple[str, str, frozenset[str], bool]:
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
+    key_id = getattr(raw_request.state, "key_id", "anonymous")
+    scopes = getattr(raw_request.state, "scopes", frozenset())
+    is_platform = bool(scopes & {"platform_admin", "admin"})
+    return key_id, tenant_id, scopes, is_platform
+
 
 @app.post("/v1/admin/keys", tags=["Admin"], status_code=status.HTTP_201_CREATED)
 def admin_create_key(
     payload: dict[str, Any],
+    raw_request: Request,
     memory_service: PersistentMemoryService = Depends(get_memory_service),
 ) -> dict[str, Any]:
-    """Create a salted-hash API key for a tenant."""
+    """Create a salted-hash API key (tenant_admin restricted to own tenant)."""
     from memory_engine.api.keys import ApiKeyStore
+
+    actor_key_id, actor_tenant, _, is_platform = _actor_context(raw_request)
+    target_tenant = str(payload.get("tenant_id", "")).strip()
+    requested_scopes = payload.get("scopes", ["read", "write"])
+    if not is_platform:
+        if target_tenant != actor_tenant:
+            raise HTTPException(status_code=403, detail="tenant_admin cannot create keys for another tenant")
+        if any(s in {"platform_admin", "admin"} for s in requested_scopes):
+            raise HTTPException(status_code=403, detail="tenant_admin cannot grant platform_admin scope")
 
     db_path = getattr(memory_service.repository, "database_path", None)
     if not db_path:
@@ -1391,60 +1409,131 @@ def admin_create_key(
     store = ApiKeyStore(db_path)
     try:
         key_id, raw_key = store.create_key(
-            tenant_id=str(payload.get("tenant_id", "")),
+            tenant_id=target_tenant,
             name=str(payload.get("name", "")),
-            scopes=payload.get("scopes", ["read", "write"]),
+            scopes=requested_scopes,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"key_id": key_id, "raw_key": raw_key, "tenant_id": payload["tenant_id"]}
+    store.record_admin_audit(
+        actor_key_id=actor_key_id,
+        actor_tenant_id=actor_tenant,
+        actor_role="platform_admin" if is_platform else "tenant_admin",
+        action="key.create",
+        target_tenant_id=target_tenant,
+        target_resource_id=key_id,
+        details={"scopes": list(requested_scopes)},
+    )
+    return {"key_id": key_id, "raw_key": raw_key, "tenant_id": target_tenant}
 
 
 @app.get("/v1/admin/keys", tags=["Admin"])
 def admin_list_keys(
+    raw_request: Request,
     tenant_id: str | None = Query(default=None),
     memory_service: PersistentMemoryService = Depends(get_memory_service),
 ) -> dict[str, Any]:
-    """List API key metadata (never exposes hashes or secrets)."""
+    """List API key metadata (tenant_admin restricted to own tenant)."""
     from memory_engine.api.keys import ApiKeyStore
+
+    actor_key_id, actor_tenant, _, is_platform = _actor_context(raw_request)
+    if not is_platform:
+        if tenant_id is not None and tenant_id != actor_tenant:
+            raise HTTPException(status_code=403, detail="tenant_admin cannot list another tenant's keys")
+        tenant_id = actor_tenant
 
     db_path = getattr(memory_service.repository, "database_path", None)
     if not db_path:
         raise HTTPException(status_code=503, detail="SQLite repository required for API key management")
-    items = ApiKeyStore(db_path).list_keys(tenant_id=tenant_id)
+    store = ApiKeyStore(db_path)
+    items = store.list_keys(tenant_id=tenant_id)
+    store.record_admin_audit(
+        actor_key_id=actor_key_id,
+        actor_tenant_id=actor_tenant,
+        actor_role="platform_admin" if is_platform else "tenant_admin",
+        action="key.list",
+        target_tenant_id=tenant_id,
+    )
     return {"items": items, "count": len(items)}
 
 
 @app.post("/v1/admin/keys/{key_id}/revoke", tags=["Admin"])
 def admin_revoke_key(
     key_id: str,
+    raw_request: Request,
     memory_service: PersistentMemoryService = Depends(get_memory_service),
 ) -> dict[str, Any]:
     """Revoke an active API key."""
     from memory_engine.api.keys import ApiKeyStore
 
+    actor_key_id, actor_tenant, _, is_platform = _actor_context(raw_request)
     db_path = getattr(memory_service.repository, "database_path", None)
     if not db_path:
         raise HTTPException(status_code=503, detail="SQLite repository required for API key management")
-    ok = ApiKeyStore(db_path).revoke_key(key_id)
+    store = ApiKeyStore(db_path)
+    meta = store.get_key_metadata(key_id)
+    if meta is None:
+        raise HTTPException(status_code=404, detail="Active API key not found")
+    if not is_platform and meta["tenant_id"] != actor_tenant:
+        raise HTTPException(status_code=403, detail="tenant_admin cannot revoke another tenant's key")
+    ok = store.revoke_key(key_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Active API key not found")
+    store.record_admin_audit(
+        actor_key_id=actor_key_id,
+        actor_tenant_id=actor_tenant,
+        actor_role="platform_admin" if is_platform else "tenant_admin",
+        action="key.revoke",
+        target_tenant_id=str(meta["tenant_id"]),
+        target_resource_id=key_id,
+    )
     return {"revoked": True, "key_id": key_id}
 
 
 @app.post("/v1/admin/keys/{key_id}/rotate", tags=["Admin"])
 def admin_rotate_key(
     key_id: str,
+    raw_request: Request,
     memory_service: PersistentMemoryService = Depends(get_memory_service),
 ) -> dict[str, Any]:
     """Rotate an active API key (revokes old key and issues a new raw key)."""
     from memory_engine.api.keys import ApiKeyStore
 
+    actor_key_id, actor_tenant, _, is_platform = _actor_context(raw_request)
     db_path = getattr(memory_service.repository, "database_path", None)
     if not db_path:
         raise HTTPException(status_code=503, detail="SQLite repository required for API key management")
+    store = ApiKeyStore(db_path)
+    meta = store.get_key_metadata(key_id)
+    if meta is None:
+        raise HTTPException(status_code=404, detail="Active API key not found")
+    if not is_platform and meta["tenant_id"] != actor_tenant:
+        raise HTTPException(status_code=403, detail="tenant_admin cannot rotate another tenant's key")
     try:
-        new_id, raw_key = ApiKeyStore(db_path).rotate_key(key_id)
+        new_id, raw_key = store.rotate_key(key_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Active API key not found") from exc
+    store.record_admin_audit(
+        actor_key_id=actor_key_id,
+        actor_tenant_id=actor_tenant,
+        actor_role="platform_admin" if is_platform else "tenant_admin",
+        action="key.rotate",
+        target_tenant_id=str(meta["tenant_id"]),
+        target_resource_id=new_id,
+        details={"replaced_key_id": key_id},
+    )
     return {"key_id": new_id, "raw_key": raw_key}
+
+
+@app.get("/v1/admin/audit", tags=["Admin"])
+def admin_list_audit_logs(
+    memory_service: PersistentMemoryService = Depends(get_memory_service),
+) -> dict[str, Any]:
+    """Return append-only admin audit log entries (platform_admin only)."""
+    from memory_engine.api.keys import ApiKeyStore
+
+    db_path = getattr(memory_service.repository, "database_path", None)
+    if not db_path:
+        raise HTTPException(status_code=503, detail="SQLite repository required")
+    items = ApiKeyStore(db_path).list_admin_audit_logs()
+    return {"items": items, "count": len(items)}

@@ -173,3 +173,78 @@ class ApiKeyStore:
             }
             for r in rows
         ]
+
+    def get_key_metadata(self, key_id: str) -> dict[str, object] | None:
+        with self._connect() as conn:
+            r = conn.execute(
+                "SELECT key_id, tenant_id, name, scopes_json, created_at, revoked_at FROM api_keys WHERE key_id = ?",
+                (key_id,),
+            ).fetchone()
+        if r is None:
+            return None
+        return {
+            "key_id": r["key_id"],
+            "tenant_id": r["tenant_id"],
+            "name": r["name"],
+            "scopes": json.loads(r["scopes_json"]),
+            "created_at": r["created_at"],
+            "revoked_at": r["revoked_at"],
+        }
+
+    def record_admin_audit(
+        self,
+        *,
+        actor_key_id: str,
+        actor_tenant_id: str,
+        actor_role: str,
+        action: str,
+        target_tenant_id: str | None = None,
+        target_resource_id: str | None = None,
+        details: dict[str, object] | None = None,
+    ) -> str:
+        """Append an immutable admin audit log entry (no secrets)."""
+        audit_id = uuid4().hex
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO admin_audit_log(
+                    audit_id, actor_key_id, actor_tenant_id, actor_role,
+                    action, target_tenant_id, target_resource_id, occurred_at, details_json
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    audit_id,
+                    actor_key_id,
+                    actor_tenant_id,
+                    actor_role,
+                    action,
+                    target_tenant_id,
+                    target_resource_id,
+                    now_iso,
+                    json.dumps(details or {}, sort_keys=True),
+                ),
+            )
+            conn.commit()
+        return audit_id
+
+    def list_admin_audit_logs(self) -> list[dict[str, object]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM admin_audit_log ORDER BY occurred_at, audit_id"
+            ).fetchall()
+        return [
+            {
+                "audit_id": r["audit_id"],
+                "actor_key_id": r["actor_key_id"],
+                "actor_tenant_id": r["actor_tenant_id"],
+                "actor_role": r["actor_role"],
+                "action": r["action"],
+                "target_tenant_id": r["target_tenant_id"],
+                "target_resource_id": r["target_resource_id"],
+                "occurred_at": r["occurred_at"],
+                "details": json.loads(r["details_json"]),
+            }
+            for r in rows
+        ]
