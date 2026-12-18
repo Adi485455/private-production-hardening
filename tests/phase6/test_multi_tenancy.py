@@ -107,9 +107,15 @@ def test_cross_tenant_isolation_across_all_endpoints_qdrant_and_graph(tmp_path, 
             stats_a = client.get("/v1/memories/stats", params={"scope": "user"}, headers=hdr_a).json()
             assert stats_a["total_memories"] == 1
 
-            # Direct Qdrant & Graph index calls also enforce tenant_id
+            # Direct Qdrant, Graph & SQLite repository calls also enforce tenant_id
             assert [r["memory_id"] for r in vec.search("Project Orion", scope="user", tenant_id="tenant_a")] == [id_a]
             assert [r["memory_id"] for r in vec.search("Project Orion", scope="user", tenant_id="tenant_b")] == [id_b]
+            from memory_engine.kernel.ids import MemoryId
+            import pytest
+
+            with pytest.raises(KeyError):
+                repo.get(MemoryId(value=id_b), tenant_id="tenant_a")
+            assert [str(m.memory_id) for m in repo.list_memories(tenant_id="tenant_a")] == [id_a]
 
             c_a = client.post("/v1/chat", json={"message": "Project Orion", "scope": "user"}, headers=hdr_a).json()
             assert all(m["memory_id"] != id_b for m in c_a["used_memories"])
