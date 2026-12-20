@@ -6,8 +6,20 @@ import logging
 import os
 from typing import Protocol
 
+from memory_engine.resilience import CircuitBreaker, CircuitOpenError, retry_with_backoff
 
 logger = logging.getLogger(__name__)
+
+_PROVIDER_BREAKERS: dict[str, CircuitBreaker] = {}
+
+
+def get_provider_breaker(name: str) -> CircuitBreaker:
+    """Return a shared circuit breaker for an outbound LLM provider."""
+    breaker = _PROVIDER_BREAKERS.get(name)
+    if breaker is None:
+        breaker = CircuitBreaker(f"chat:{name}")
+        _PROVIDER_BREAKERS[name] = breaker
+    return breaker
 
 
 class ChatProviderConfigError(RuntimeError):
@@ -50,23 +62,27 @@ class GeminiChatProvider:
             api_key=self.api_key,
             http_options={"timeout": int(self.timeout_seconds * 1000)},
         )
-        last_exc: Exception | None = None
-        for attempt in range(2):
-            try:
-                response = client.models.generate_content(
-                    model=self.model,
-                    contents=user_prompt,
-                    config=types.GenerateContentConfig(
-                        system_instruction=system_prompt,
-                        temperature=0.3,
-                    ),
-                )
-                return (response.text or "").strip()
-            except Exception as exc:
-                last_exc = exc
-                if attempt == 0:
-                    logger.warning("Gemini chat attempt 1 failed (%s); retrying once.", type(exc).__name__)
-        raise ChatProviderError(f"Gemini chat failed after retry: {type(last_exc).__name__}") from last_exc
+        def _call() -> str:
+            response = client.models.generate_content(
+                model=self.model,
+                contents=user_prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_prompt,
+                    temperature=0.3,
+                ),
+            )
+            return (response.text or "").strip()
+
+        try:
+            return retry_with_backoff(
+                _call,
+                max_attempts=2,
+                circuit_breaker=get_provider_breaker(self.provider_name),
+            )
+        except CircuitOpenError:
+            raise
+        except Exception as exc:
+            raise ChatProviderError(f"Gemini chat failed after retry: {type(exc).__name__}") from exc
 
 
 class GroqChatProvider:
@@ -89,24 +105,28 @@ class GroqChatProvider:
         from groq import Groq
 
         client = Groq(api_key=self.api_key, timeout=self.timeout_seconds)
-        last_exc: Exception | None = None
-        for attempt in range(2):
-            try:
-                completion = client.chat.completions.create(
-                    model=self.model,
-                    messages=[
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                    temperature=0.3,
-                )
-                content = completion.choices[0].message.content if completion.choices else ""
-                return (content or "").strip()
-            except Exception as exc:
-                last_exc = exc
-                if attempt == 0:
-                    logger.warning("Groq chat attempt 1 failed (%s); retrying once.", type(exc).__name__)
-        raise ChatProviderError(f"Groq chat failed after retry: {type(last_exc).__name__}") from last_exc
+        def _call() -> str:
+            completion = client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                temperature=0.3,
+            )
+            content = completion.choices[0].message.content if completion.choices else ""
+            return (content or "").strip()
+
+        try:
+            return retry_with_backoff(
+                _call,
+                max_attempts=2,
+                circuit_breaker=get_provider_breaker(self.provider_name),
+            )
+        except CircuitOpenError:
+            raise
+        except Exception as exc:
+            raise ChatProviderError(f"Groq chat failed after retry: {type(exc).__name__}") from exc
 
 
 def build_chat_provider() -> ChatProvider:

@@ -1,0 +1,156 @@
+"""Resilience primitives: circuit breaker, jittered backoff retry, and resource bounds."""
+
+from __future__ import annotations
+
+import logging
+import os
+import random
+import time
+from threading import RLock
+from typing import Callable, TypeVar
+
+logger = logging.getLogger(__name__)
+T = TypeVar("T")
+
+
+class CircuitOpenError(RuntimeError):
+    """Raised when an outbound call is rejected because its circuit breaker is open."""
+
+    def __init__(self, name: str, retry_after_seconds: float) -> None:
+        super().__init__(f"Circuit breaker {name!r} is open (retry after {retry_after_seconds:.1f}s)")
+        self.name = name
+        self.retry_after_seconds = retry_after_seconds
+
+
+class CircuitBreaker:
+    """Thread-safe three-state circuit breaker (closed -> open -> half_open)."""
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        failure_threshold: int | None = None,
+        recovery_timeout_seconds: float | None = None,
+    ) -> None:
+        self.name = name
+        self.failure_threshold = (
+            failure_threshold if failure_threshold is not None else configured_cb_failure_threshold()
+        )
+        self.recovery_timeout_seconds = (
+            recovery_timeout_seconds
+            if recovery_timeout_seconds is not None
+            else configured_cb_recovery_seconds()
+        )
+        self._lock = RLock()
+        self._state: str = "closed"
+        self._failure_count: int = 0
+        self._opened_at: float = 0.0
+
+    @property
+    def state(self) -> str:
+        with self._lock:
+            if self._state == "open":
+                if (time.monotonic() - self._opened_at) >= self.recovery_timeout_seconds:
+                    self._state = "half_open"
+            return self._state
+
+    def before_call(self) -> None:
+        with self._lock:
+            current = self.state
+            if current == "open":
+                remaining = max(0.1, self.recovery_timeout_seconds - (time.monotonic() - self._opened_at))
+                raise CircuitOpenError(self.name, remaining)
+
+    def record_success(self) -> None:
+        with self._lock:
+            self._failure_count = 0
+            self._state = "closed"
+
+    def record_failure(self) -> None:
+        with self._lock:
+            self._failure_count += 1
+            if self._state == "half_open" or self._failure_count >= self.failure_threshold:
+                self._state = "open"
+                self._opened_at = time.monotonic()
+                logger.warning(
+                    "Circuit breaker %r opened after %d failures",
+                    self.name,
+                    self._failure_count,
+                )
+
+    def reset(self) -> None:
+        with self._lock:
+            self._state = "closed"
+            self._failure_count = 0
+            self._opened_at = 0.0
+
+
+def retry_with_backoff(
+    fn: Callable[[], T],
+    *,
+    max_attempts: int = 2,
+    base_delay_seconds: float = 0.05,
+    max_delay_seconds: float = 1.0,
+    retryable_exceptions: tuple[type[BaseException], ...] = (Exception,),
+    circuit_breaker: CircuitBreaker | None = None,
+) -> T:
+    """Invoke fn with jittered exponential backoff and optional circuit breaker."""
+    if max_attempts < 1:
+        raise ValueError("max_attempts must be >= 1")
+
+    if circuit_breaker is not None:
+        circuit_breaker.before_call()
+
+    last_exc: BaseException | None = None
+    for attempt in range(max_attempts):
+        try:
+            result = fn()
+            if circuit_breaker is not None:
+                circuit_breaker.record_success()
+            return result
+        except retryable_exceptions as exc:
+            last_exc = exc
+            if attempt + 1 < max_attempts:
+                delay = min(max_delay_seconds, base_delay_seconds * (2 ** attempt))
+                jitter = random.uniform(0.0, delay * 0.5)
+                time.sleep(delay + jitter)
+
+    if circuit_breaker is not None:
+        circuit_breaker.record_failure()
+    assert last_exc is not None
+    raise last_exc
+
+
+def configured_cb_failure_threshold() -> int:
+    value = int(os.getenv("MEMORY_CB_FAILURE_THRESHOLD", "5"))
+    if value < 1:
+        raise ValueError("MEMORY_CB_FAILURE_THRESHOLD must be >= 1.")
+    return value
+
+
+def configured_cb_recovery_seconds() -> float:
+    value = float(os.getenv("MEMORY_CB_RECOVERY_SECONDS", "30"))
+    if value <= 0:
+        raise ValueError("MEMORY_CB_RECOVERY_SECONDS must be > 0.")
+    return value
+
+
+def configured_max_concurrent_requests() -> int:
+    value = int(os.getenv("MEMORY_MAX_CONCURRENT_REQUESTS", "64"))
+    if value < 1:
+        raise ValueError("MEMORY_MAX_CONCURRENT_REQUESTS must be >= 1.")
+    return value
+
+
+def configured_max_context_tokens() -> int:
+    value = int(os.getenv("MEMORY_MAX_CONTEXT_TOKENS", "8000"))
+    if value < 100:
+        raise ValueError("MEMORY_MAX_CONTEXT_TOKENS must be >= 100.")
+    return value
+
+
+def configured_embedding_batch_size() -> int:
+    value = int(os.getenv("MEMORY_EMBEDDING_BATCH_SIZE", "64"))
+    if value < 1:
+        raise ValueError("MEMORY_EMBEDDING_BATCH_SIZE must be >= 1.")
+    return value
