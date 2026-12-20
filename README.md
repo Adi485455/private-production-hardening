@@ -121,6 +121,12 @@ docker compose up --build
 | `GET` | `/v1/dream/{job_id}` | Fetch Dream job status and execution report |
 | `POST` | `/v1/indexes/retry` | Retry pending `index_sync_jobs` from the SQLite outbox |
 | `POST` | `/v1/indexes/reconcile` | Rebuild derived indexes from canonical SQLite |
+| `GET` | `/v1/admin/audit` | Append-only admin audit log (`platform_admin` only) |
+| `DELETE` | `/v1/admin/memories/{memory_id}/erase` | Audited hard-erasure of one memory across all stores (`platform_admin` only) |
+| `DELETE` | `/v1/admin/tenants/{tenant_id}` | Audited hard-erasure of an entire tenant across all stores (`platform_admin` only) |
+| `GET` | `/v1/admin/erasures` | List minimal non-content erasure tombstones (`platform_admin` only) |
+| `POST` | `/v1/admin/retention/run` | Evaluate/run per-tenant retention policy (`dry_run=true` default) |
+| `GET` | `/v1/export` | Export authenticated tenant's memories, entities, events, relationships, and evidence |
 | `GET` | `/v1/evaluation/latest` | Read `.memory_data/benchmark_results.json` |
 
 ---
@@ -162,6 +168,10 @@ docker compose up --build
 | `MEMORY_TENANT_MAX_MEMORIES` | `0` | Per-tenant max canonical memories (`0` = unlimited; `429` when reached) |
 | `MEMORY_TENANT_MAX_REQUESTS_PER_DAY` | `0` | Per-tenant daily request quota (`0` = unlimited; `429` when reached) |
 | `CORS_ORIGINS` | empty | Comma-separated allowed CORS origins (empty = none) |
+| `MEMORY_RETENTION_MAX_AGE_DAYS` | `0` | Default retention max age in days before archiving (`0` = disabled) |
+| `MEMORY_RETENTION_MIN_IMPORTANCE` | `0.0` | Default retention minimum importance threshold (`0.0` = disabled) |
+| `MEMORY_RETENTION_EVIDENCE_TTL_DAYS` | `0` | Default evidence TTL in days for retention reports (`0` = disabled) |
+| `MEMORY_PII_REDACTION_ENABLED` | `false` | Enable ingestion-time `RegexPIIRedactor` hook in `MemoryOrchestrator` |
 
 ---
 

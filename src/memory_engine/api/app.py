@@ -85,6 +85,7 @@ from memory_engine.dreaming.retention import (
     configured_retention_policy,
     run_retention_pass,
 )
+from memory_engine.formation.pii import configured_pii_redaction_enabled
 
 
 @asynccontextmanager
@@ -98,6 +99,7 @@ async def lifespan(app: FastAPI):
     configured_busy_timeout_ms()
     configured_idempotency_ttl_seconds()
     configured_retention_policy()
+    configured_pii_redaction_enabled()
     data_dir = Path(os.environ.get("MEMORY_DATA_DIR", ".memory_data")).resolve()
     validate_production_secrets(str(data_dir / "memories.sqlite3"))
     worker = None

@@ -12,6 +12,11 @@ from memory_engine.formation.extractor import (
     TemporalExtractor,
 )
 from memory_engine.formation.ingestion import ExperienceIngestor
+from memory_engine.formation.pii import (
+    PIIRedactor,
+    RegexPIIRedactor,
+    configured_pii_redaction_enabled,
+)
 from memory_engine.kernel.ids import EntityId, MemoryId
 from memory_engine.kernel.models import Entity, Memory, MemoryStatus
 from memory_engine.storage.canonical_repository import DuplicateMemoryError
@@ -59,6 +64,7 @@ class MemoryOrchestrator:
         entity_extractor: EntityExtractor | None = None,
         temporal_extractor: TemporalExtractor | None = None,
         episode_segmenter: EpisodeSegmenter | None = None,
+        pii_redactor: PIIRedactor | None = None,
     ) -> None:
         self.memory_service = memory_service
         self.evidence_registry = evidence_registry
@@ -71,6 +77,7 @@ class MemoryOrchestrator:
             entity_extractor=self.entity_extractor,
             temporal_extractor=self.temporal_extractor,
         )
+        self.pii_redactor = pii_redactor
 
     def _persist_entities(self, entities: tuple[Entity, ...]) -> None:
         """Persist extracted entities to SQLite and GraphIndex if available."""
@@ -143,6 +150,12 @@ class MemoryOrchestrator:
     ) -> OrchestrationResult:
         """Process an experience and store it only when JEV permits."""
         from memory_engine.kernel.models import MemoryType
+
+        redactor = self.pii_redactor
+        if redactor is None and configured_pii_redaction_enabled():
+            redactor = RegexPIIRedactor()
+        if redactor is not None:
+            content = redactor.redact(content)
 
         extracted_entities: tuple[Entity, ...] = ()
         temporal_bounds = self.temporal_extractor.extract(content) if auto_extract else None
