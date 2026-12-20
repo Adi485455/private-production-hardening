@@ -144,6 +144,8 @@ class MemoryRetrieveResponse(BaseModel):
     context_truncated: bool = False
     raw_history_tokens_estimate: int = 0
     context_tokens_estimate: int = 0
+    retrieval_mode: str = "hybrid"
+    degraded_reasons: list[str] = Field(default_factory=list)
 
 
 class ConversationIngestRequest(BaseModel):
@@ -243,4 +245,6 @@ class ChatResponse(BaseModel):
     provider: str
     latency_ms: float
     ingestion_status: str = "stored"
+    retrieval_mode: str = "hybrid"
+    degraded_reasons: list[str] = Field(default_factory=list)
 

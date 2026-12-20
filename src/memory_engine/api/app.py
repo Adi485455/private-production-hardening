@@ -28,12 +28,21 @@ from memory_engine.api.dependencies import (
 from memory_engine.api.logging_config import install_log_redaction
 from memory_engine.api.middleware import (
     AuthAndRateLimitMiddleware,
+    ConcurrencyLimitMiddleware,
     IdempotencyMiddleware,
     SecurityHeadersAndHardeningMiddleware,
     configured_idempotency_ttl_seconds,
     configured_max_request_bytes,
     configured_memory_env,
     validate_production_secrets,
+)
+from memory_engine.resilience import (
+    CircuitOpenError,
+    configured_cb_failure_threshold,
+    configured_cb_recovery_seconds,
+    configured_embedding_batch_size,
+    configured_max_concurrent_requests,
+    configured_max_context_tokens,
 )
 from memory_engine.api.orchestrator import MemoryOrchestrator
 from memory_engine.api.schemas import (
@@ -100,6 +109,21 @@ async def lifespan(app: FastAPI):
     configured_idempotency_ttl_seconds()
     configured_retention_policy()
     configured_pii_redaction_enabled()
+    configured_cb_failure_threshold()
+    configured_cb_recovery_seconds()
+    configured_max_concurrent_requests()
+    configured_max_context_tokens()
+    configured_embedding_batch_size()
+    app.state.ready = False
+    app.state.embedding_status = "not_warmed"
+    if os.getenv("MEMORY_WARM_EMBEDDINGS_ON_STARTUP", "false").strip().lower() in {"1", "true", "yes", "on"}:
+        try:
+            from memory_engine.storage.embeddings import get_embedding_service
+
+            get_embedding_service().embed("warmup")
+            app.state.embedding_status = "loaded"
+        except Exception as exc:
+            app.state.embedding_status = f"degraded:{type(exc).__name__}"
     data_dir = Path(os.environ.get("MEMORY_DATA_DIR", ".memory_data")).resolve()
     validate_production_secrets(str(data_dir / "memories.sqlite3"))
     try:
@@ -135,9 +159,11 @@ async def lifespan(app: FastAPI):
                 poll_interval_seconds=dream_interval,
             )
             dream_worker.start()
+    app.state.ready = True
     try:
         yield
     finally:
+        app.state.ready = False
         if dream_worker is not None:
             dream_worker.stop()
         if worker is not None:
@@ -169,6 +195,7 @@ app.add_middleware(
 )
 app.add_middleware(IdempotencyMiddleware)
 app.add_middleware(AuthAndRateLimitMiddleware)
+app.add_middleware(ConcurrencyLimitMiddleware)
 app.add_middleware(SecurityHeadersAndHardeningMiddleware)
 
 
@@ -192,14 +219,31 @@ async def unhandled_exception_handler(_, exc: Exception) -> JSONResponse:
     )
 
 
+@app.exception_handler(CircuitOpenError)
+async def circuit_open_error_handler(_, exc: CircuitOpenError) -> JSONResponse:
+    import math
+
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": str(exc), "error_code": "circuit_open"},
+        headers={"Retry-After": str(max(1, math.ceil(exc.retry_after_seconds)))},
+    )
+
+
 @app.exception_handler(ChatProviderConfigError)
 async def chat_config_error_handler(_, exc: ChatProviderConfigError) -> JSONResponse:
-    return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content={"detail": str(exc)})
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": str(exc), "error_code": "provider_not_configured"},
+    )
 
 
 @app.exception_handler(ChatProviderError)
 async def chat_provider_error_handler(_, exc: ChatProviderError) -> JSONResponse:
-    return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content={"detail": str(exc)})
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": str(exc), "error_code": "provider_unavailable"},
+    )
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -1071,6 +1115,8 @@ def retrieve_memories(
         context_truncated=output.context_truncated,
         raw_history_tokens_estimate=output.raw_history_tokens_estimate,
         context_tokens_estimate=output.context_tokens_estimate,
+        retrieval_mode=output.retrieval_mode,
+        degraded_reasons=list(output.degraded_reasons),
     )
 
 
@@ -1413,6 +1459,8 @@ def memory_chat(
         provider=chat_provider.provider_name,
         latency_ms=latency_ms,
         ingestion_status=ingestion_status,
+        retrieval_mode=retrieved.retrieval_mode,
+        degraded_reasons=list(retrieved.degraded_reasons),
     )
 
 

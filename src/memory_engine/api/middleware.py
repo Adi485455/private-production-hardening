@@ -453,3 +453,33 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
             headers=dict(response.headers),
             media_type=response.media_type,
         )
+
+
+class ConcurrencyLimitMiddleware(BaseHTTPMiddleware):
+    """Bound concurrent in-flight requests and shed excess load with 503."""
+
+    def __init__(self, app, max_concurrent: int | None = None) -> None:
+        super().__init__(app)
+        self._explicit_max = max_concurrent
+        self._lock = RLock()
+        self._active = 0
+
+    async def dispatch(self, request: Request, call_next):
+        if request.url.path in PUBLIC_PATHS:
+            return await call_next(request)
+        from memory_engine.resilience import configured_max_concurrent_requests
+
+        limit = self._explicit_max if self._explicit_max is not None else configured_max_concurrent_requests()
+        with self._lock:
+            if self._active >= limit:
+                return JSONResponse(
+                    status_code=503,
+                    content={"detail": "Server busy; max concurrent requests reached", "error_code": "backpressure"},
+                    headers={"Retry-After": "1"},
+                )
+            self._active += 1
+        try:
+            return await call_next(request)
+        finally:
+            with self._lock:
+                self._active -= 1

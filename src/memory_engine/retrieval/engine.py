@@ -5,11 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import inspect
+import logging
 from typing import Any
 
 from memory_engine.formation.extractor import EntityExtractor
 from memory_engine.kernel.ids import MemoryId
 from memory_engine.kernel.models import MemoryStatus
+from memory_engine.resilience import configured_max_context_tokens
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +39,8 @@ class RetrievalOutput:
     context_truncated: bool
     raw_history_tokens_estimate: int
     context_tokens_estimate: int
+    retrieval_mode: str = "hybrid"
+    degraded_reasons: tuple[str, ...] = ()
 
 
 class RetrievalEngine:
@@ -68,60 +74,78 @@ class RetrievalEngine:
         max_context_tokens: int = 3000,
         at_time: datetime | None = None,
     ) -> RetrievalOutput:
-        """Run hybrid vector + graph retrieval with RRF and SQLite verification."""
+        """Run hybrid vector + graph retrieval with graceful degradation and SQLite verification."""
         now = at_time or datetime.now(timezone.utc)
+        max_context_tokens = min(max_context_tokens, configured_max_context_tokens())
         candidate_limit = max(limit * 3, 20)
+        degraded_reasons: list[str] = []
+        vector_ok = False
+        graph_ok = False
 
-        # 1. Semantic vector seeds
+        # 1. Semantic vector seeds (gracefully degrade on Qdrant or embedding failure)
         vector_ranks: dict[str, int] = {}
         vector_scores: dict[str, float] = {}
         if self.vector_index is not None:
-            vec_kwargs: dict[str, Any] = {
-                "scope": scope,
-                "limit": candidate_limit,
-                "score_threshold": score_threshold,
-            }
-            if "tenant_id" in inspect.signature(self.vector_index.search).parameters:
-                vec_kwargs["tenant_id"] = tenant_id
-            seeds = self.vector_index.search(query, **vec_kwargs)
-            for idx, row in enumerate(seeds, start=1):
-                mid = str(row.get("memory_id") or "")
-                if mid:
-                    vector_ranks[mid] = idx
-                    vector_scores[mid] = float(row.get("score", 0.0))
+            try:
+                vec_kwargs: dict[str, Any] = {
+                    "scope": scope,
+                    "limit": candidate_limit,
+                    "score_threshold": score_threshold,
+                }
+                if "tenant_id" in inspect.signature(self.vector_index.search).parameters:
+                    vec_kwargs["tenant_id"] = tenant_id
+                seeds = self.vector_index.search(query, **vec_kwargs)
+                vector_ok = True
+                for idx, row in enumerate(seeds, start=1):
+                    mid = str(row.get("memory_id") or "")
+                    if mid:
+                        vector_ranks[mid] = idx
+                        vector_scores[mid] = float(row.get("score", 0.0))
+            except Exception as exc:
+                reason = f"vector_unavailable:{type(exc).__name__}"
+                degraded_reasons.append(reason)
+                logger.warning("Vector search degraded to fallback (%s)", type(exc).__name__)
 
-        # 2. Graph expansion from seeds + extracted query entities
+        # 2. Graph expansion from seeds + extracted query entities (gracefully degrade on Graph failure)
         graph_ranks: dict[str, int] = {}
         if self.graph_index is not None:
-            seed_ids = list(vector_ranks.keys())[:10]
-            rank_counter = 1
-            if seed_ids:
-                exp_kwargs: dict[str, Any] = {"scope": scope, "limit": candidate_limit}
-                if "tenant_id" in inspect.signature(self.graph_index.expand_from_memories).parameters:
-                    exp_kwargs["tenant_id"] = tenant_id
-                for row in self.graph_index.expand_from_memories(seed_ids, **exp_kwargs):
-                    mid = str(row.get("memory_id") or "")
-                    if mid and mid not in graph_ranks:
-                        graph_ranks[mid] = rank_counter
-                        rank_counter += 1
-
-            # Entity-seeded graph lookup
-            if hasattr(self.graph_index, "search_related_memories"):
-                query_entities = self.entity_extractor.extract(query, scope=scope, tenant_id=tenant_id)
-                rel_params = inspect.signature(self.graph_index.search_related_memories).parameters
-                for ent in query_entities:
-                    rel_kwargs: dict[str, Any] = {"scope": scope, "limit": limit}
-                    if "tenant_id" in rel_params:
-                        rel_kwargs["tenant_id"] = tenant_id
-                    for row in self.graph_index.search_related_memories(str(ent.entity_id), **rel_kwargs):
+            try:
+                seed_ids = list(vector_ranks.keys())[:10]
+                rank_counter = 1
+                if seed_ids:
+                    exp_kwargs: dict[str, Any] = {"scope": scope, "limit": candidate_limit}
+                    if "tenant_id" in inspect.signature(self.graph_index.expand_from_memories).parameters:
+                        exp_kwargs["tenant_id"] = tenant_id
+                    for row in self.graph_index.expand_from_memories(seed_ids, **exp_kwargs):
                         mid = str(row.get("memory_id") or "")
                         if mid and mid not in graph_ranks:
                             graph_ranks[mid] = rank_counter
                             rank_counter += 1
 
-        # 3. Lexical fallback if indexes are empty/disabled
+                # Entity-seeded graph lookup
+                if hasattr(self.graph_index, "search_related_memories"):
+                    query_entities = self.entity_extractor.extract(query, scope=scope, tenant_id=tenant_id)
+                    rel_params = inspect.signature(self.graph_index.search_related_memories).parameters
+                    for ent in query_entities:
+                        rel_kwargs: dict[str, Any] = {"scope": scope, "limit": limit}
+                        if "tenant_id" in rel_params:
+                            rel_kwargs["tenant_id"] = tenant_id
+                        for row in self.graph_index.search_related_memories(str(ent.entity_id), **rel_kwargs):
+                            mid = str(row.get("memory_id") or "")
+                            if mid and mid not in graph_ranks:
+                                graph_ranks[mid] = rank_counter
+                                rank_counter += 1
+                graph_ok = True
+            except Exception as exc:
+                reason = f"graph_unavailable:{type(exc).__name__}"
+                degraded_reasons.append(reason)
+                logger.warning("Graph expansion degraded (%s)", type(exc).__name__)
+
+        # 3. Lexical fallback if indexes are unavailable or disabled
         all_ids = list(dict.fromkeys([*vector_ranks.keys(), *graph_ranks.keys()]))
-        if not all_ids and self.vector_index is None:
+        used_lexical = False
+        if not all_ids and (self.vector_index is None or not vector_ok):
+            used_lexical = True
             q_tokens = {w for w in query.casefold().split() if len(w) > 2}
             scored_fallback: list[tuple[float, str]] = []
             for mem in self._list_tenant_memories(tenant_id):
@@ -136,6 +160,17 @@ class RetrievalEngine:
                 vector_ranks[mid] = idx
                 vector_scores[mid] = sc
             all_ids = [mid for _, mid in scored_fallback[:limit]]
+
+        if used_lexical:
+            retrieval_mode = "lexical"
+        elif vector_ok and graph_ok:
+            retrieval_mode = "hybrid"
+        elif vector_ok:
+            retrieval_mode = "vector_only"
+        elif graph_ok:
+            retrieval_mode = "graph_only"
+        else:
+            retrieval_mode = "lexical"
 
         # 4. Verify in canonical SQLite & compute RRF + importance/confidence score
         scored_items: list[tuple[float, RankedMemoryResult]] = []
@@ -246,6 +281,8 @@ class RetrievalEngine:
             context_truncated=context_truncated,
             raw_history_tokens_estimate=raw_tokens,
             context_tokens_estimate=ctx_tokens,
+            retrieval_mode=retrieval_mode,
+            degraded_reasons=tuple(degraded_reasons),
         )
 
     def _get_tenant_memory(self, memory_id: MemoryId, tenant_id: str) -> Any:
