@@ -26,7 +26,12 @@ class VectorIndex:
         collection_name: str = "cognitive_memories",
         url: str = "http://127.0.0.1:6333",
     ) -> None:
-        self.client = client or QdrantClient(url=url)
+        timeout = None
+        if client is None:
+            from memory_engine.resilience import configured_qdrant_timeout_seconds
+
+            timeout = configured_qdrant_timeout_seconds()
+        self.client = client or QdrantClient(url=url, timeout=timeout)
         self.embedding_service = (
             embedding_service or get_embedding_service()
         )

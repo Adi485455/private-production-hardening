@@ -110,6 +110,8 @@ def retry_with_backoff(
             return result
         except retryable_exceptions as exc:
             last_exc = exc
+            if not is_transient_error(exc):
+                raise
             if attempt + 1 < max_attempts:
                 delay = min(max_delay_seconds, base_delay_seconds * (2 ** attempt))
                 jitter = random.uniform(0.0, delay * 0.5)
@@ -154,3 +156,62 @@ def configured_embedding_batch_size() -> int:
     if value < 1:
         raise ValueError("MEMORY_EMBEDDING_BATCH_SIZE must be >= 1.")
     return value
+
+
+def _positive_float_env(name: str, default: str) -> float:
+    value = float(os.getenv(name, default))
+    if value <= 0:
+        raise ValueError(f"{name} must be > 0.")
+    return value
+
+
+def configured_qdrant_timeout_seconds() -> float:
+    return _positive_float_env("MEMORY_QDRANT_TIMEOUT_SECONDS", "5.0")
+
+
+def configured_falkordb_timeout_seconds() -> float:
+    return _positive_float_env("MEMORY_FALKORDB_TIMEOUT_SECONDS", "5.0")
+
+
+def configured_embedding_timeout_seconds() -> float:
+    return _positive_float_env("MEMORY_EMBEDDING_TIMEOUT_SECONDS", "10.0")
+
+
+def configured_retrieval_deadline_seconds() -> float:
+    return _positive_float_env("MEMORY_RETRIEVAL_DEADLINE_SECONDS", "5.0")
+
+
+def configured_shutdown_grace_seconds() -> float:
+    return _positive_float_env("MEMORY_SHUTDOWN_GRACE_SECONDS", "15.0")
+
+
+def configured_index_sync_max_queue_depth() -> int:
+    value = int(os.getenv("MEMORY_INDEX_SYNC_MAX_QUEUE_DEPTH", "10000"))
+    if value < 1:
+        raise ValueError("MEMORY_INDEX_SYNC_MAX_QUEUE_DEPTH must be >= 1.")
+    return value
+
+
+def configured_dream_max_candidates() -> int:
+    value = int(os.getenv("MEMORY_DREAM_MAX_CANDIDATES", "200"))
+    if value < 1:
+        raise ValueError("MEMORY_DREAM_MAX_CANDIDATES must be >= 1.")
+    return value
+
+
+def is_transient_error(exc: BaseException) -> bool:
+    """Classify only transient failures (timeouts, network, 429, 5xx) as retryable."""
+    if isinstance(exc, (TimeoutError, ConnectionError, OSError)):
+        return True
+    status_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    if isinstance(status_code, int):
+        if status_code == 429 or 500 <= status_code < 600:
+            return True
+        if 400 <= status_code < 500:
+            return False
+    msg = str(exc).lower()
+    if any(tok in msg for tok in ("timeout", "timed out", "connection reset", "temporarily unavailable", "503", "502", "504", "429", "rate limit")):
+        return True
+    if any(tok in msg for tok in ("400", "401", "403", "404", "422", "invalid api key", "bad request")):
+        return False
+    return False

@@ -72,6 +72,39 @@ class EmbeddingService:
 
         return result.tolist()
 
+    def embed_batch(self, texts: list[str], *, batch_size: int | None = None) -> list[list[float]]:
+        """Embed multiple texts in bounded chunks using MEMORY_EMBEDDING_BATCH_SIZE."""
+        from memory_engine.resilience import configured_embedding_batch_size
+
+        size = batch_size if batch_size is not None else configured_embedding_batch_size()
+        if size < 1:
+            raise ValueError("batch_size must be >= 1")
+        if not texts:
+            return []
+        for t in texts:
+            if not t.strip():
+                raise ValueError("Cannot generate an embedding for empty text")
+
+        model = self._get_model()
+        out: list[list[float]] = []
+        with self._lock:
+            for start in range(0, len(texts), size):
+                chunk = texts[start : start + size]
+                vectors = model.encode(
+                    chunk,
+                    batch_size=len(chunk),
+                    normalize_embeddings=True,
+                    convert_to_numpy=True,
+                )
+                arr = np.asarray(vectors, dtype=np.float32)
+                if arr.ndim == 1:
+                    arr = arr.reshape(1, -1)
+                for row in arr:
+                    if row.size != DEFAULT_EMBEDDING_DIMENSION or not np.isfinite(row).all():
+                        raise ValueError("Invalid batch embedding output")
+                    out.append(row.tolist())
+        return out
+
 
 @lru_cache(maxsize=1)
 def get_embedding_service() -> EmbeddingService:

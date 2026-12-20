@@ -8,7 +8,10 @@ from typing import Any
 
 from typesafe_sdk import Choice, Noul, Score, TypeSafeClient
 
-from memory_engine.decision.jev import JEVAction, JEVDecision
+from memory_engine.decision.jev import JEV, JEVAction, JEVDecision
+from memory_engine.resilience import CircuitBreaker, CircuitOpenError, is_transient_error, retry_with_backoff
+
+_TYPESAFE_JEV_BREAKER = CircuitBreaker("jev:typesafe")
 from memory_engine.formation.candidate import CandidateMemory
 from memory_engine.kernel.models import Memory
 
@@ -83,37 +86,48 @@ class TypeSafeJEVAdapter:
             "ESCALATE": "Further reasoning or human review is required.",
         }
 
-        with TypeSafeClient(model=self.model) as client:
-            response = client.system_one(
-                state=state,
-                questions={
-                    "action": Choice(
-                        instructions=(
-                            "Choose the safest appropriate memory action. "
-                            "Respect scope, memory status, provenance, and "
-                            "temporal changes. Never invent facts."
-                        ),
-                        criteria=action_criteria,
+        try:
+            with TypeSafeClient(model=self.model) as client:
+                response = retry_with_backoff(
+                    lambda: client.system_one(
+                        state=state,
+                        questions={
+                            "action": Choice(
+                                instructions=(
+                                    "Choose the safest appropriate memory action. "
+                                    "Respect scope, memory status, provenance, and "
+                                    "temporal changes. Never invent facts."
+                                ),
+                                criteria=action_criteria,
+                            ),
+                            "confidence": Score(
+                                instructions=(
+                                    "Rate the strength of the evidence supporting "
+                                    "the proposed action."
+                                ),
+                                criteria=[
+                                    "Weak evidence",
+                                    "Moderate evidence",
+                                    "Strong evidence",
+                                ],
+                            ),
+                            "needs_review": Noul(
+                                instructions=(
+                                    "Does this decision require additional reasoning "
+                                    "or human review before canonical memory changes?"
+                                ),
+                            ),
+                        },
                     ),
-                    "confidence": Score(
-                        instructions=(
-                            "Rate the strength of the evidence supporting "
-                            "the proposed action."
-                        ),
-                        criteria=[
-                            "Weak evidence",
-                            "Moderate evidence",
-                            "Strong evidence",
-                        ],
-                    ),
-                    "needs_review": Noul(
-                        instructions=(
-                            "Does this decision require additional reasoning "
-                            "or human review before canonical memory changes?"
-                        ),
-                    ),
-                },
-            )
+                    max_attempts=2,
+                    circuit_breaker=_TYPESAFE_JEV_BREAKER,
+                )
+        except CircuitOpenError:
+            return JEV().evaluate(candidate, existing_memories)
+        except Exception as exc:
+            if is_transient_error(exc):
+                return JEV().evaluate(candidate, existing_memories)
+            raise
 
         raw_action = str(response.choices["action"].choice).strip().upper()
         action = self.ACTIONS.get(raw_action)

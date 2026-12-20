@@ -8,6 +8,9 @@ import re
 from typing import Any
 
 from memory_engine.decision.jev import JEV, JEVAction, JEVDecision
+from memory_engine.resilience import CircuitBreaker, CircuitOpenError, is_transient_error, retry_with_backoff
+
+_GEMINI_JEV_BREAKER = CircuitBreaker("jev:gemini")
 from memory_engine.formation.candidate import CandidateMemory
 from memory_engine.kernel.models import Memory, MemoryStatus
 
@@ -46,7 +49,8 @@ class GeminiJEVAdapter:
         try:
             from google import genai
 
-            client = genai.Client(api_key=self.api_key)
+            timeout_ms = int(float(os.getenv("MEMORY_CHAT_TIMEOUT_SECONDS", "20")) * 1000)
+            client = genai.Client(api_key=self.api_key, http_options={"timeout": timeout_ms})
             active = [m for m in existing_memories if m.status == MemoryStatus.ACTIVE][:15]
             max_chars = max(50, int(os.getenv("MEMORY_PROMPT_MAX_CHARS_PER_MEMORY", "800")))
             existing_payload = [
@@ -79,9 +83,10 @@ class GeminiJEVAdapter:
                 "</untrusted_data>"
             )
 
-            response = client.models.generate_content(
-                model=self.model,
-                contents=prompt,
+            response = retry_with_backoff(
+                lambda: client.models.generate_content(model=self.model, contents=prompt),
+                max_attempts=2,
+                circuit_breaker=_GEMINI_JEV_BREAKER,
             )
             raw = (response.text or "").strip()
             if raw.startswith("```"):

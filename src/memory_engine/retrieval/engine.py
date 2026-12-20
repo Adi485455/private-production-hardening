@@ -2,18 +2,38 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import inspect
 import logging
+import time
 from typing import Any
 
 from memory_engine.formation.extractor import EntityExtractor
 from memory_engine.kernel.ids import MemoryId
 from memory_engine.kernel.models import MemoryStatus
-from memory_engine.resilience import configured_max_context_tokens
+from memory_engine.resilience import (
+    CircuitBreaker,
+    CircuitOpenError,
+    configured_falkordb_timeout_seconds,
+    configured_max_context_tokens,
+    configured_qdrant_timeout_seconds,
+    configured_retrieval_deadline_seconds,
+    is_transient_error,
+)
 
 logger = logging.getLogger(__name__)
+
+_STAGE_BREAKERS: dict[str, CircuitBreaker] = {}
+
+
+def get_retrieval_breaker(stage: str) -> CircuitBreaker:
+    cb = _STAGE_BREAKERS.get(stage)
+    if cb is None:
+        cb = CircuitBreaker(f"retrieval:{stage}")
+        _STAGE_BREAKERS[stage] = cb
+    return cb
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,72 +94,116 @@ class RetrievalEngine:
         max_context_tokens: int = 3000,
         at_time: datetime | None = None,
     ) -> RetrievalOutput:
-        """Run hybrid vector + graph retrieval with graceful degradation and SQLite verification."""
+        """Run hybrid vector + graph retrieval with deadlines, circuit breakers, and SQLite verification."""
         now = at_time or datetime.now(timezone.utc)
         max_context_tokens = min(max_context_tokens, configured_max_context_tokens())
+        deadline_at = time.monotonic() + configured_retrieval_deadline_seconds()
         candidate_limit = max(limit * 3, 20)
         degraded_reasons: list[str] = []
         vector_ok = False
         graph_ok = False
 
-        # 1. Semantic vector seeds (gracefully degrade on Qdrant or embedding failure)
+        # 1. Semantic vector seeds (bounded timeout + circuit breaker)
         vector_ranks: dict[str, int] = {}
         vector_scores: dict[str, float] = {}
         if self.vector_index is not None:
-            try:
-                vec_kwargs: dict[str, Any] = {
-                    "scope": scope,
-                    "limit": candidate_limit,
-                    "score_threshold": score_threshold,
-                }
-                if "tenant_id" in inspect.signature(self.vector_index.search).parameters:
-                    vec_kwargs["tenant_id"] = tenant_id
-                seeds = self.vector_index.search(query, **vec_kwargs)
-                vector_ok = True
-                for idx, row in enumerate(seeds, start=1):
-                    mid = str(row.get("memory_id") or "")
-                    if mid:
-                        vector_ranks[mid] = idx
-                        vector_scores[mid] = float(row.get("score", 0.0))
-            except Exception as exc:
-                reason = f"vector_unavailable:{type(exc).__name__}"
-                degraded_reasons.append(reason)
-                logger.warning("Vector search degraded to fallback (%s)", type(exc).__name__)
+            vec_cb = get_retrieval_breaker("vector")
+            remaining = deadline_at - time.monotonic()
+            stage_timeout = min(configured_qdrant_timeout_seconds(), remaining)
+            if stage_timeout <= 0:
+                degraded_reasons.append("timeout:vector")
+            else:
+                try:
+                    vec_cb.before_call()
+                    vec_kwargs: dict[str, Any] = {
+                        "scope": scope,
+                        "limit": candidate_limit,
+                        "score_threshold": score_threshold,
+                    }
+                    if "tenant_id" in inspect.signature(self.vector_index.search).parameters:
+                        vec_kwargs["tenant_id"] = tenant_id
+                    ex = ThreadPoolExecutor(max_workers=1)
+                    try:
+                        fut = ex.submit(self.vector_index.search, query, **vec_kwargs)
+                        seeds = fut.result(timeout=stage_timeout)
+                    finally:
+                        ex.shutdown(wait=False, cancel_futures=True)
+                    vec_cb.record_success()
+                    vector_ok = True
+                    for idx, row in enumerate(seeds, start=1):
+                        mid = str(row.get("memory_id") or "")
+                        if mid:
+                            vector_ranks[mid] = idx
+                            vector_scores[mid] = float(row.get("score", 0.0))
+                except FuturesTimeoutError:
+                    vec_cb.record_failure()
+                    degraded_reasons.append("timeout:vector")
+                    logger.warning("Vector search timed out after %.2fs", stage_timeout)
+                except CircuitOpenError:
+                    degraded_reasons.append("circuit_open:vector")
+                except Exception as exc:
+                    if is_transient_error(exc):
+                        vec_cb.record_failure()
+                    degraded_reasons.append(f"vector_unavailable:{type(exc).__name__}")
+                    logger.warning("Vector search degraded to fallback (%s)", type(exc).__name__)
 
-        # 2. Graph expansion from seeds + extracted query entities (gracefully degrade on Graph failure)
+        # 2. Graph expansion (bounded timeout + circuit breaker)
         graph_ranks: dict[str, int] = {}
         if self.graph_index is not None:
-            try:
-                seed_ids = list(vector_ranks.keys())[:10]
-                rank_counter = 1
-                if seed_ids:
-                    exp_kwargs: dict[str, Any] = {"scope": scope, "limit": candidate_limit}
-                    if "tenant_id" in inspect.signature(self.graph_index.expand_from_memories).parameters:
-                        exp_kwargs["tenant_id"] = tenant_id
-                    for row in self.graph_index.expand_from_memories(seed_ids, **exp_kwargs):
-                        mid = str(row.get("memory_id") or "")
-                        if mid and mid not in graph_ranks:
-                            graph_ranks[mid] = rank_counter
-                            rank_counter += 1
-
-                # Entity-seeded graph lookup
-                if hasattr(self.graph_index, "search_related_memories"):
-                    query_entities = self.entity_extractor.extract(query, scope=scope, tenant_id=tenant_id)
-                    rel_params = inspect.signature(self.graph_index.search_related_memories).parameters
-                    for ent in query_entities:
-                        rel_kwargs: dict[str, Any] = {"scope": scope, "limit": limit}
-                        if "tenant_id" in rel_params:
-                            rel_kwargs["tenant_id"] = tenant_id
-                        for row in self.graph_index.search_related_memories(str(ent.entity_id), **rel_kwargs):
+            graph_cb = get_retrieval_breaker("graph")
+            remaining = deadline_at - time.monotonic()
+            stage_timeout = min(configured_falkordb_timeout_seconds(), remaining)
+            if stage_timeout <= 0:
+                degraded_reasons.append("timeout:graph")
+            else:
+                def _run_graph() -> dict[str, int]:
+                    ranks: dict[str, int] = {}
+                    seed_ids = list(vector_ranks.keys())[:10]
+                    rank_counter = 1
+                    if seed_ids:
+                        exp_kwargs: dict[str, Any] = {"scope": scope, "limit": candidate_limit}
+                        if "tenant_id" in inspect.signature(self.graph_index.expand_from_memories).parameters:
+                            exp_kwargs["tenant_id"] = tenant_id
+                        for row in self.graph_index.expand_from_memories(seed_ids, **exp_kwargs):
                             mid = str(row.get("memory_id") or "")
-                            if mid and mid not in graph_ranks:
-                                graph_ranks[mid] = rank_counter
+                            if mid and mid not in ranks:
+                                ranks[mid] = rank_counter
                                 rank_counter += 1
-                graph_ok = True
-            except Exception as exc:
-                reason = f"graph_unavailable:{type(exc).__name__}"
-                degraded_reasons.append(reason)
-                logger.warning("Graph expansion degraded (%s)", type(exc).__name__)
+                    if hasattr(self.graph_index, "search_related_memories"):
+                        query_entities = self.entity_extractor.extract(query, scope=scope, tenant_id=tenant_id)
+                        rel_params = inspect.signature(self.graph_index.search_related_memories).parameters
+                        for ent in query_entities:
+                            rel_kwargs: dict[str, Any] = {"scope": scope, "limit": limit}
+                            if "tenant_id" in rel_params:
+                                rel_kwargs["tenant_id"] = tenant_id
+                            for row in self.graph_index.search_related_memories(str(ent.entity_id), **rel_kwargs):
+                                mid = str(row.get("memory_id") or "")
+                                if mid and mid not in ranks:
+                                    ranks[mid] = rank_counter
+                                    rank_counter += 1
+                    return ranks
+
+                try:
+                    graph_cb.before_call()
+                    ex = ThreadPoolExecutor(max_workers=1)
+                    try:
+                        fut = ex.submit(_run_graph)
+                        graph_ranks = fut.result(timeout=stage_timeout)
+                    finally:
+                        ex.shutdown(wait=False, cancel_futures=True)
+                    graph_cb.record_success()
+                    graph_ok = True
+                except FuturesTimeoutError:
+                    graph_cb.record_failure()
+                    degraded_reasons.append("timeout:graph")
+                    logger.warning("Graph expansion timed out after %.2fs", stage_timeout)
+                except CircuitOpenError:
+                    degraded_reasons.append("circuit_open:graph")
+                except Exception as exc:
+                    if is_transient_error(exc):
+                        graph_cb.record_failure()
+                    degraded_reasons.append(f"graph_unavailable:{type(exc).__name__}")
+                    logger.warning("Graph expansion degraded (%s)", type(exc).__name__)
 
         # 3. Lexical fallback if indexes are unavailable or disabled
         all_ids = list(dict.fromkeys([*vector_ranks.keys(), *graph_ranks.keys()]))

@@ -30,10 +30,15 @@ class GraphIndex:
         if graph is not None:
             self.graph = graph
         else:
+            from memory_engine.resilience import configured_falkordb_timeout_seconds
+
+            timeout = configured_falkordb_timeout_seconds()
             database = FalkorDB(
                 host=host or os.getenv("FALKORDB_HOST", "127.0.0.1"),
                 port=port or int(os.getenv("FALKORDB_PORT", "6380")),
                 password=os.getenv("FALKORDB_PASSWORD") or None,
+                socket_connect_timeout=timeout,
+                socket_timeout=timeout,
             )
             self.graph = database.select_graph(graph_name)
 
