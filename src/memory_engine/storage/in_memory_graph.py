@@ -224,3 +224,8 @@ class EmbeddedGraphIndex:
                 for rid, rel in self._memory_relations.items()
                 if rel["first_id"] not in removed_mids and rel["second_id"] not in removed_mids
             }
+
+    def list_memory_ids(self) -> set[str]:
+        """Return all memory_ids currently present in the embedded graph."""
+        with self._lock:
+            return set(self._memories.keys())

@@ -395,10 +395,11 @@ class SQLiteMemoryRepository:
                     self._insert_evidence(connection, evidence)
 
                 connection.execute(
-                    "INSERT INTO memories(memory_id, version, scope, status, normalized_hash, record_json) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO memories(memory_id, version, tenant_id, scope, status, normalized_hash, record_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (
                         str(memory.memory_id),
                         memory.version,
+                        memory.tenant_id,
                         memory.scope,
                         memory.status.value,
                         normalize_content_hash(memory.content),
@@ -1226,8 +1227,9 @@ class SQLiteMemoryRepository:
         tenant_id: str,
         actor_key_id: str = "system",
         actor_tenant_id: str = "default",
+        reason: str = "user_request",
     ) -> dict[str, object]:
-        """Hard-erase one memory and unreferenced evidence, recording a minimal tombstone."""
+        """Hard-erase one memory and unreferenced evidence, recording a durable tombstone."""
         from uuid import uuid4
 
         now_iso = datetime.now(timezone.utc).isoformat()
@@ -1242,6 +1244,21 @@ class SQLiteMemoryRepository:
                     raise KeyError(f"Memory not found: {memory_id}")
                 mem_data = json.loads(row["record_json"])
                 evidence_ids = set(mem_data.get("evidence_ids", []))
+
+                # Lineage: find memories that supersede/derive from this memory_id (IDs only)
+                affected_ids: list[str] = []
+                sole_derived_ids: list[str] = []
+                remaining_rows = connection.execute(
+                    "SELECT memory_id, record_json FROM memories WHERE tenant_id = ? AND memory_id != ?",
+                    (tenant_id, memory_id),
+                ).fetchall()
+                for rem in remaining_rows:
+                    rem_data = json.loads(rem["record_json"])
+                    sups = [str(s) for s in rem_data.get("supersedes", [])]
+                    if memory_id in sups:
+                        affected_ids.append(rem["memory_id"])
+                        if len(sups) == 1 and sups[0] == memory_id:
+                            sole_derived_ids.append(rem["memory_id"])
 
                 rels_deleted = connection.execute(
                     "DELETE FROM dream_relationships WHERE source_memory_id = ? OR target_memory_id = ?",
@@ -1260,11 +1277,6 @@ class SQLiteMemoryRepository:
                     (memory_id, tenant_id),
                 )
 
-                # Determine which evidence IDs are still referenced by remaining memories of this tenant
-                remaining_rows = connection.execute(
-                    "SELECT record_json FROM memories WHERE tenant_id = ?",
-                    (tenant_id,),
-                ).fetchall()
                 still_ref_ev: set[str] = set()
                 for rem in remaining_rows:
                     still_ref_ev.update(json.loads(rem["record_json"]).get("evidence_ids", []))
@@ -1282,7 +1294,6 @@ class SQLiteMemoryRepository:
                         connection.execute("DELETE FROM evidence_records WHERE evidence_id = ?", (eid,))
                         evidence_deleted += 1
 
-                # Only delete blobs whose content_hash is no longer referenced by any memory in this tenant
                 remaining_hashes: set[str] = set()
                 for eid in still_ref_ev:
                     ev_row = connection.execute(
@@ -1305,9 +1316,10 @@ class SQLiteMemoryRepository:
                     """
                     INSERT INTO erasure_tombstones(
                         tombstone_id, scope_type, target_id, target_tenant_id,
-                        actor_key_id, actor_tenant_id, erased_at, counts_json
+                        actor_key_id, actor_tenant_id, erased_at, counts_json,
+                        status, reason, affected_ids_json, pending_hashes_json
                     )
-                    VALUES (?, 'memory', ?, ?, ?, ?, ?, ?)
+                    VALUES (?, 'memory', ?, ?, ?, ?, ?, ?, 'erasing', ?, ?, ?)
                     """,
                     (
                         tombstone_id,
@@ -1317,6 +1329,9 @@ class SQLiteMemoryRepository:
                         actor_tenant_id,
                         now_iso,
                         json.dumps(counts, sort_keys=True),
+                        reason,
+                        json.dumps(sorted(affected_ids)),
+                        json.dumps(unreferenced_hashes),
                     ),
                 )
                 connection.execute(
@@ -1334,14 +1349,26 @@ class SQLiteMemoryRepository:
                         tenant_id,
                         memory_id,
                         now_iso,
-                        json.dumps({"tombstone_id": tombstone_id, "counts": counts}, sort_keys=True),
+                        json.dumps(
+                            {
+                                "tombstone_id": tombstone_id,
+                                "reason": reason,
+                                "counts": counts,
+                                "affected_ids": sorted(affected_ids),
+                            },
+                            sort_keys=True,
+                        ),
                     ),
                 )
                 connection.commit()
                 return {
                     "tombstone_id": tombstone_id,
+                    "status": "erasing",
+                    "reason": reason,
                     "erased_at": now_iso,
                     "counts": counts,
+                    "affected_memory_ids": sorted(affected_ids),
+                    "sole_derived_memory_ids": sorted(sole_derived_ids),
                     "unreferenced_hashes": unreferenced_hashes,
                 }
             except Exception:
@@ -1444,9 +1471,10 @@ class SQLiteMemoryRepository:
                     """
                     INSERT INTO erasure_tombstones(
                         tombstone_id, scope_type, target_id, target_tenant_id,
-                        actor_key_id, actor_tenant_id, erased_at, counts_json
+                        actor_key_id, actor_tenant_id, erased_at, counts_json,
+                        status, reason, affected_ids_json, pending_hashes_json
                     )
-                    VALUES (?, 'tenant', ?, ?, ?, ?, ?, ?)
+                    VALUES (?, 'tenant', ?, ?, ?, ?, ?, ?, 'erasing', 'user_request', '[]', '[]')
                     """,
                     (
                         tombstone_id,
@@ -1479,6 +1507,7 @@ class SQLiteMemoryRepository:
                 connection.commit()
                 return {
                     "tombstone_id": tombstone_id,
+                    "status": "erasing",
                     "erased_at": now_iso,
                     "counts": counts,
                     "memory_ids": memory_ids,
@@ -1486,6 +1515,40 @@ class SQLiteMemoryRepository:
             except Exception:
                 connection.rollback()
                 raise
+
+    def mark_erasure_completed(self, tombstone_id: str) -> None:
+        """Mark a durable erasure tombstone completed and clear pending blob hashes."""
+        with self._lock, self._connect() as connection:
+            connection.execute(
+                "UPDATE erasure_tombstones SET status = 'completed', pending_hashes_json = '[]' WHERE tombstone_id = ?",
+                (tombstone_id,),
+            )
+            connection.commit()
+
+    def list_unfinished_erasures(self) -> tuple[dict[str, object], ...]:
+        """Return tombstones whose derived-store cleanup has not yet completed."""
+        with self._lock, self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM erasure_tombstones WHERE status = 'erasing' ORDER BY erased_at ASC"
+            ).fetchall()
+        return tuple(
+            {
+                "tombstone_id": row["tombstone_id"],
+                "scope_type": row["scope_type"],
+                "target_id": row["target_id"],
+                "target_tenant_id": row["target_tenant_id"],
+                "erased_at": row["erased_at"],
+                "pending_hashes": json.loads(row["pending_hashes_json"]),
+            }
+            for row in rows
+        )
+
+    def checkpoint_wal_truncate(self) -> None:
+        """Force a WAL TRUNCATE checkpoint after erasure to clear old WAL frames."""
+        if self.database_path == ":memory:":
+            return
+        with self._lock, self._connect() as connection:
+            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def list_erasure_tombstones(self, *, tenant_id: str | None = None) -> tuple[dict[str, object], ...]:
         """Return minimal non-content erasure tombstone records."""
@@ -1508,6 +1571,9 @@ class SQLiteMemoryRepository:
                 "actor_key_id": row["actor_key_id"],
                 "actor_tenant_id": row["actor_tenant_id"],
                 "erased_at": row["erased_at"],
+                "status": row["status"],
+                "reason": row["reason"],
+                "affected_memory_ids": json.loads(row["affected_ids_json"]),
                 "counts": json.loads(row["counts_json"]),
             }
             for row in rows

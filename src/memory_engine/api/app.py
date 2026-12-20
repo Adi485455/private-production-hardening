@@ -102,6 +102,15 @@ async def lifespan(app: FastAPI):
     configured_pii_redaction_enabled()
     data_dir = Path(os.environ.get("MEMORY_DATA_DIR", ".memory_data")).resolve()
     validate_production_secrets(str(data_dir / "memories.sqlite3"))
+    try:
+        ev_reg = get_evidence_registry()
+        dream_orch_startup = get_dream_orchestrator()
+        get_memory_service().resume_pending_erasures(
+            object_store=getattr(ev_reg, "_object_store", None),
+            dream_queue=getattr(dream_orch_startup, "queue", None) if dream_orch_startup is not None else None,
+        )
+    except Exception:
+        pass
     worker = None
     dream_worker = None
     synchronizer = get_index_synchronizer()
@@ -1573,6 +1582,7 @@ def admin_erase_memory(
     memory_id: str,
     raw_request: Request,
     tenant_id: str = Query(..., min_length=1, max_length=128),
+    cascade: bool = Query(default=False),
     memory_service: PersistentMemoryService = Depends(get_memory_service),
     evidence_registry: Any = Depends(get_evidence_registry),
 ) -> dict[str, Any]:
@@ -1590,6 +1600,7 @@ def admin_erase_memory(
             actor_key_id=actor_key_id,
             actor_tenant_id=actor_tenant,
             object_store=object_store,
+            cascade=cascade,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Memory not found") from exc

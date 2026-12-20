@@ -209,9 +209,39 @@ class IndexSynchronizer:
         )
 
     def reconcile(self) -> ReconciliationResult:
-        """Reindex canonical memories and canonical Dream relationships."""
+        """Reindex canonical memories, prune orphan derived entries, and sync Dream relationships."""
         memories = self.canonical_source.list_memories()
+        valid_ids = {str(m.memory_id) for m in memories}
         results = [self.sync_memory(memory) for memory in memories]
+
+        # Prune orphan vector entries absent from canonical SQLite
+        list_vec_ids = getattr(self.vector_index, "list_memory_ids", None)
+        if list_vec_ids is not None:
+            for orphan_id in sorted(list_vec_ids() - valid_ids):
+                try:
+                    self.vector_index.delete(orphan_id)
+                except Exception as exc:
+                    results.append(IndexSyncResult(
+                        memory_id=orphan_id,
+                        graph_synced=True,
+                        vector_synced=False,
+                        errors=(f"orphan vector delete: {type(exc).__name__}: {exc}",),
+                    ))
+
+        # Prune orphan graph nodes absent from canonical SQLite
+        list_graph_ids = getattr(self.graph_index, "list_memory_ids", None)
+        del_graph_mem = getattr(self.graph_index, "delete_memory", None)
+        if list_graph_ids is not None and del_graph_mem is not None:
+            for orphan_id in sorted(list_graph_ids() - valid_ids):
+                try:
+                    del_graph_mem(orphan_id)
+                except Exception as exc:
+                    results.append(IndexSyncResult(
+                        memory_id=orphan_id,
+                        graph_synced=False,
+                        vector_synced=True,
+                        errors=(f"orphan graph delete: {type(exc).__name__}: {exc}",),
+                    ))
 
         list_relationships = getattr(
             self.job_repository, "list_dream_relationships", None

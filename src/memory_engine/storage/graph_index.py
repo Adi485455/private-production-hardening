@@ -308,6 +308,11 @@ class GraphIndex:
             {"tenant_id": tenant_id},
         )
 
+    def list_memory_ids(self) -> set[str]:
+        """Return all memory_ids currently present in FalkorDB."""
+        result = self.graph.query("MATCH (m:Memory) RETURN m.memory_id AS memory_id")
+        return {str(row[0]) for row in result.result_set if row and row[0]}
+
     def close(self) -> None:
         """Close the underlying graph connection when supported."""
         database = getattr(self.graph, "connection", None)

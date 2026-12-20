@@ -12,7 +12,7 @@ from uuid import uuid4
 
 logger = logging.getLogger(__name__)
 
-LATEST_SCHEMA_VERSION = 7
+LATEST_SCHEMA_VERSION = 8
 
 
 def normalize_content_hash(content: str) -> str:
@@ -108,6 +108,10 @@ def run_migrations(connection: sqlite3.Connection, *, check_integrity: bool = Fa
     if current_version < 7:
         _apply_v7(connection)
         _record_migration(connection, 7, "repair_domain_events_tenant_id")
+
+    if current_version < 8:
+        _apply_v8(connection)
+        _record_migration(connection, 8, "durable_erasure_tombstone_status_and_lineage")
 
     return LATEST_SCHEMA_VERSION
 
@@ -468,5 +472,22 @@ def _apply_v7(connection: sqlite3.Connection) -> None:
               AND m.tenant_id != domain_events.tenant_id
         )
         """
+    )
+    connection.commit()
+
+
+def _apply_v8(connection: sqlite3.Connection) -> None:
+    """Add durable status, reason, and affected_ids_json columns to erasure_tombstones."""
+    cols = _column_names(connection, "erasure_tombstones")
+    if "status" not in cols:
+        connection.execute("ALTER TABLE erasure_tombstones ADD COLUMN status TEXT NOT NULL DEFAULT 'completed'")
+    if "reason" not in cols:
+        connection.execute("ALTER TABLE erasure_tombstones ADD COLUMN reason TEXT NOT NULL DEFAULT 'user_request'")
+    if "affected_ids_json" not in cols:
+        connection.execute("ALTER TABLE erasure_tombstones ADD COLUMN affected_ids_json TEXT NOT NULL DEFAULT '[]'")
+    if "pending_hashes_json" not in cols:
+        connection.execute("ALTER TABLE erasure_tombstones ADD COLUMN pending_hashes_json TEXT NOT NULL DEFAULT '[]'")
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_erasure_tombstones_status ON erasure_tombstones(status)"
     )
     connection.commit()

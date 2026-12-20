@@ -133,6 +133,26 @@ class VectorIndex:
             wait=True,
         )
 
+    def list_memory_ids(self) -> set[str]:
+        """Return all memory_ids currently indexed in Qdrant."""
+        ids: set[str] = set()
+        offset = None
+        while True:
+            points, next_offset = self.client.scroll(
+                collection_name=self.collection_name,
+                with_payload=["memory_id"],
+                limit=500,
+                offset=offset,
+            )
+            for p in points:
+                mid = (p.payload or {}).get("memory_id")
+                if mid:
+                    ids.add(str(mid))
+            if next_offset is None or not points:
+                break
+            offset = next_offset
+        return ids
+
     def search(
         self,
         query: str,

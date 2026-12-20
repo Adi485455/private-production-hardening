@@ -334,6 +334,16 @@ class PersistentMemoryService:
             operation="archive",
         )
 
+    @staticmethod
+    def _retry(fn, attempts: int = 3) -> bool:
+        for _ in range(attempts):
+            try:
+                fn()
+                return True
+            except Exception:
+                continue
+        return False
+
     def erase_memory(
         self,
         memory_id: MemoryId,
@@ -342,8 +352,10 @@ class PersistentMemoryService:
         actor_key_id: str = "system",
         actor_tenant_id: str = "default",
         object_store=None,
+        reason: str = "user_request",
+        cascade: bool = False,
     ) -> dict:
-        """Audited hard-erasure of one memory across SQLite, ObjectStore, Qdrant, and Graph."""
+        """Durable audited hard-erasure of one memory across all stores."""
         if not self._sqlite_mode:
             raise RuntimeError("Hard erasure requires SQLiteMemoryRepository")
         with self._lock:
@@ -352,26 +364,68 @@ class PersistentMemoryService:
                 tenant_id=tenant_id,
                 actor_key_id=actor_key_id,
                 actor_tenant_id=actor_tenant_id,
+                reason=reason,
             )
             self.manager._memories.pop(memory_id, None)
 
+        pending_hashes = result.pop("unreferenced_hashes", [])
+        sole_derived = list(result.get("sole_derived_memory_ids", []))
+        all_ok = self._cleanup_memory_derived_stores(
+            str(memory_id),
+            tenant_id=tenant_id,
+            pending_hashes=pending_hashes,
+            object_store=object_store,
+        )
         if object_store is not None:
-            blobs_deleted = 0
-            for content_hash in result.pop("unreferenced_hashes", []):
-                if object_store.delete_object(content_hash, tenant_id=tenant_id):
-                    blobs_deleted += 1
-            result["counts"]["evidence_objects"] = blobs_deleted
-        else:
-            result.pop("unreferenced_hashes", None)
+            result["counts"]["evidence_objects"] = len(pending_hashes) if all_ok else 0
 
+        if all_ok:
+            self.repository.mark_erasure_completed(result["tombstone_id"])
+            result["status"] = "completed"
+            self.repository.checkpoint_wal_truncate()
+
+        cascaded_ids: list[str] = []
+        if cascade and sole_derived:
+            for derived_id in sole_derived:
+                try:
+                    self.erase_memory(
+                        MemoryId(value=derived_id),
+                        tenant_id=tenant_id,
+                        actor_key_id=actor_key_id,
+                        actor_tenant_id=actor_tenant_id,
+                        object_store=object_store,
+                        reason=f"cascade:{memory_id}",
+                        cascade=True,
+                    )
+                    cascaded_ids.append(derived_id)
+                except KeyError:
+                    continue
+        result["cascaded_memory_ids"] = cascaded_ids
+        return result
+
+    def _cleanup_memory_derived_stores(
+        self,
+        memory_id: str,
+        *,
+        tenant_id: str,
+        pending_hashes: list[str],
+        object_store=None,
+    ) -> bool:
+        ok = True
+        if object_store is not None:
+            for content_hash in pending_hashes:
+                if not self._retry(lambda h=content_hash: object_store.delete_object(h, tenant_id=tenant_id)):
+                    ok = False
         if self.index_synchronizer is not None:
             vec = getattr(self.index_synchronizer, "vector_index", None)
             if vec is not None and hasattr(vec, "delete"):
-                vec.delete(str(memory_id))
+                if not self._retry(lambda: vec.delete(memory_id)):
+                    ok = False
             graph = getattr(self.index_synchronizer, "graph_index", None)
             if graph is not None and hasattr(graph, "delete_memory"):
-                graph.delete_memory(str(memory_id), tenant_id=tenant_id)
-        return result
+                if not self._retry(lambda: graph.delete_memory(memory_id, tenant_id=tenant_id)):
+                    ok = False
+        return ok
 
     def erase_tenant(
         self,
@@ -382,7 +436,7 @@ class PersistentMemoryService:
         object_store=None,
         dream_queue=None,
     ) -> dict:
-        """Audited hard-erasure of all data for tenant_id across every store."""
+        """Durable audited hard-erasure of all data for tenant_id across every store."""
         if not self._sqlite_mode:
             raise RuntimeError("Hard erasure requires SQLiteMemoryRepository")
         with self._lock:
@@ -395,25 +449,86 @@ class PersistentMemoryService:
             for mid in removed_ids:
                 self.manager._memories.pop(MemoryId(value=mid), None)
 
+        all_ok, objs_deleted, jobs_deleted = self._cleanup_tenant_derived_stores(
+            tenant_id,
+            removed_ids=removed_ids,
+            object_store=object_store,
+            dream_queue=dream_queue,
+        )
         if object_store is not None:
-            result["counts"]["evidence_objects"] = object_store.delete_tenant(tenant_id)
+            result["counts"]["evidence_objects"] = objs_deleted
+        if dream_queue is not None:
+            result["counts"]["dream_jobs"] = jobs_deleted
 
+        if all_ok:
+            self.repository.mark_erasure_completed(result["tombstone_id"])
+            result["status"] = "completed"
+            self.repository.checkpoint_wal_truncate()
+        return result
+
+    def _cleanup_tenant_derived_stores(
+        self,
+        tenant_id: str,
+        *,
+        removed_ids: list[str] = (),
+        object_store=None,
+        dream_queue=None,
+    ) -> tuple[bool, int, int]:
+        ok = True
+        objs_deleted = 0
+        jobs_deleted = 0
+        if object_store is not None:
+            try:
+                objs_deleted = object_store.delete_tenant(tenant_id)
+            except Exception:
+                ok = False
         if self.index_synchronizer is not None:
             vec = getattr(self.index_synchronizer, "vector_index", None)
             if vec is not None:
                 if hasattr(vec, "delete_tenant"):
-                    vec.delete_tenant(tenant_id)
+                    if not self._retry(lambda: vec.delete_tenant(tenant_id)):
+                        ok = False
                 else:
                     for mid in removed_ids:
-                        vec.delete(mid)
+                        if not self._retry(lambda m=mid: vec.delete(m)):
+                            ok = False
             graph = getattr(self.index_synchronizer, "graph_index", None)
             if graph is not None and hasattr(graph, "delete_tenant"):
-                graph.delete_tenant(tenant_id)
-
+                if not self._retry(lambda: graph.delete_tenant(tenant_id)):
+                    ok = False
         if dream_queue is not None and hasattr(dream_queue, "delete_tenant_jobs"):
-            result["counts"]["dream_jobs"] = dream_queue.delete_tenant_jobs(tenant_id)
+            try:
+                jobs_deleted = dream_queue.delete_tenant_jobs(tenant_id)
+            except Exception:
+                ok = False
+        return ok, objs_deleted, jobs_deleted
 
-        return result
+    def resume_pending_erasures(self, *, object_store=None, dream_queue=None) -> int:
+        """Resume any unfinished erasure tombstones (status='erasing') on startup."""
+        if not self._sqlite_mode:
+            return 0
+        unfinished = self.repository.list_unfinished_erasures()
+        completed = 0
+        for job in unfinished:
+            if job["scope_type"] == "memory":
+                ok = self._cleanup_memory_derived_stores(
+                    job["target_id"],
+                    tenant_id=job["target_tenant_id"],
+                    pending_hashes=list(job.get("pending_hashes", [])),
+                    object_store=object_store,
+                )
+            else:
+                ok, _, _ = self._cleanup_tenant_derived_stores(
+                    job["target_tenant_id"],
+                    object_store=object_store,
+                    dream_queue=dream_queue,
+                )
+            if ok:
+                self.repository.mark_erasure_completed(job["tombstone_id"])
+                completed += 1
+        if completed:
+            self.repository.checkpoint_wal_truncate()
+        return completed
 
     def _transition(
         self,
