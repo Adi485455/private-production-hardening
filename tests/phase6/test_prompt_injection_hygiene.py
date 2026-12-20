@@ -46,7 +46,7 @@ def test_gemini_jev_adapter_delimits_and_sanitizes_untrusted_data(monkeypatch):
             return type("Resp", (), {"text": '{"action": "store", "reason": "ok", "confidence": 0.9, "requires_review": false}'})()
 
     class FakeClient:
-        def __init__(self, api_key):
+        def __init__(self, api_key, http_options=None):
             self.models = FakeModels()
 
     fake_genai = types.ModuleType("google.genai")

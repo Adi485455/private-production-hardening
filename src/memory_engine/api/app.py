@@ -181,6 +181,7 @@ async def lifespan(app: FastAPI):
             dream_worker.stop()
         if worker is not None:
             worker.stop()
+        app.state.shutting_down = False
 
 
 app = FastAPI(

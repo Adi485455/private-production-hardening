@@ -54,9 +54,9 @@ def test_circuit_breaker_opens_half_opens_and_recovers() -> None:
     assert cb.state == "closed"
 
     for _ in range(2):
-        with pytest.raises(RuntimeError):
+        with pytest.raises(TimeoutError):
             retry_with_backoff(
-                lambda: (_ for _ in ()).throw(RuntimeError("boom")),
+                lambda: (_ for _ in ()).throw(TimeoutError("boom")),
                 max_attempts=1,
                 circuit_breaker=cb,
             )
