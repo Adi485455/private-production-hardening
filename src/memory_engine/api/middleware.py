@@ -236,6 +236,20 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
             request.state.scopes = frozenset({"read", "write", "tenant_admin", "platform_admin", "admin"})
             return await call_next(request)
 
+        # Allow /metrics to authenticate solely via MEMORY_METRICS_TOKEN when configured
+        if path == "/metrics":
+            metrics_token = os.getenv("MEMORY_METRICS_TOKEN", "").strip()
+            provided = request.headers.get("X-Metrics-Token", "").strip()
+            if not provided:
+                auth = request.headers.get("Authorization", "")
+                if auth.lower().startswith("bearer "):
+                    provided = auth[7:].strip()
+            if metrics_token and provided and hmac.compare_digest(provided, metrics_token):
+                request.state.tenant_id = "metrics"
+                request.state.key_id = "metrics_token"
+                request.state.scopes = frozenset({"metrics"})
+                return await call_next(request)
+
         from memory_engine.api.dependencies import get_memory_service
         from memory_engine.api.keys import ApiKeyStore
 

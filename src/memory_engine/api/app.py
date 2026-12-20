@@ -26,6 +26,11 @@ from memory_engine.api.dependencies import (
     get_vector_index,
 )
 from memory_engine.api.logging_config import install_log_redaction
+from memory_engine.api.observability import (
+    METRICS,
+    RequestObservabilityMiddleware,
+    authorize_metrics_request,
+)
 from memory_engine.api.middleware import (
     AuthAndRateLimitMiddleware,
     ConcurrencyLimitMiddleware,
@@ -211,6 +216,7 @@ app.add_middleware(IdempotencyMiddleware)
 app.add_middleware(ConcurrencyLimitMiddleware)
 app.add_middleware(AuthAndRateLimitMiddleware)
 app.add_middleware(SecurityHeadersAndHardeningMiddleware)
+app.add_middleware(RequestObservabilityMiddleware)
 
 
 @app.exception_handler(TenantQuotaExceededError)
@@ -340,6 +346,34 @@ def health_check() -> dict[str, str]:
         "service": "cognitive-memory-engine",
         "api_version": "v1",
     }
+
+
+@app.get("/metrics", include_in_schema=False)
+def prometheus_metrics(
+    raw_request: Request,
+    memory_service: PersistentMemoryService = Depends(get_memory_service),
+):
+    """Expose bounded-label Prometheus metrics (platform_admin or MEMORY_METRICS_TOKEN)."""
+    from fastapi.responses import PlainTextResponse
+
+    if not authorize_metrics_request(raw_request):
+        return JSONResponse(status_code=403, content={"detail": "Metrics access requires platform_admin or MEMORY_METRICS_TOKEN"})
+
+    repo = memory_service.repository
+    pending_fn = getattr(repo, "pending_index_sync_count", None)
+    dl_fn = getattr(repo, "dead_letter_count", None)
+    if pending_fn is not None:
+        METRICS.set_gauge("index_sync_pending_jobs", pending_fn())
+    if dl_fn is not None:
+        METRICS.set_gauge("index_sync_dead_letter_jobs", dl_fn())
+    unfin_fn = getattr(repo, "list_unfinished_erasures", None)
+    if unfin_fn is not None:
+        METRICS.set_gauge("erasure_jobs_in_progress", len(unfin_fn()))
+
+    return PlainTextResponse(
+        content=METRICS.render_prometheus(),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
 
 
 @app.get("/ready", tags=["Health"])
