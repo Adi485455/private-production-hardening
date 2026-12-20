@@ -175,3 +175,121 @@
 8. **API Authentication & Rate Limiting:** Add `X-API-Key` middleware and per-scope rate limiting before exposing the API publicly.
 9. **Observability & Metrics:** Add structured JSON logging, `/metrics` (Prometheus) for request latency, queue depth, and index sync lag.
 10. **True `MemoryOrchestrator` Wired with `GeminiJEVAdapter` via Env Flag:** Add `MEMORY_JEV_PROVIDER=deterministic|gemini|typesafe` in `dependencies.py` so switching JEV backends requires zero code changes.
+
+---
+
+## 6. Production-Grade Engineering Log (Phases 0–4 — Updated Continuously)
+
+> **Living Status:** This section tracks every commit, invariant check, schema migration, ADR, audit result, and test count from the production-grade hardening effort onward. Updated after **every** phase and fix pass.
+>
+> **Current HEAD:** `deac29e` on `main` (pushed to `origin/main` up to `2b92618`; Phases 2–4 commits are **local only, not pushed**).  
+> **Current SQLite Schema Version:** `9` (`LATEST_SCHEMA_VERSION = 9` in `src/memory_engine/storage/migrations.py`).  
+> **Latest Verified Test Count:** **`302 passed, 2 skipped, 0 warnings`** (with `filterwarnings = ["error", ...]` enforced in `pyproject.toml`).  
+> **Note:** Earlier roadmap items #1 (`POST /v1/chat`), #3 (`DELETE /v1/memories/{memory_id}`), #8 (API auth & rate limiting), and #10 (`MEMORY_JEV_PROVIDER`) are now **DONE**.
+
+### Non-Negotiable Invariants (Preserved Across All Phases)
+1. SQLite (behind `MemoryRepositoryProtocol`) is the single source of truth; Qdrant and the graph are derived and rebuildable.
+2. JEV only recommends; `MemoryManager` / `PersistentMemoryService` mutates.
+3. History is never destroyed (`ACTIVE -> SUPERSEDED -> ARCHIVED`, archived is terminal) **except** through the explicit, audited `platform_admin` hard-erasure path (Phase 3).
+4. Evidence bytes are written to per-tenant `ObjectStore` first and metadata is committed atomically in the same SQLite transaction as the memory.
+5. Retrieved memories and user content are untrusted `DATA`, never instructions.
+
+### Pre-Phase-1 Foundation Tasks (Completed)
+- `35dbf6e` — `MEMORY_JEV_PROVIDER=deterministic|gemini|typesafe` flag in `api/dependencies.py` with missing-key fallback and fail-fast validation.
+- `08c1958` — `AuthAndRateLimitMiddleware` (`X-API-Key`, `hmac.compare_digest`, per-key/per-IP sliding-window rate limiting).
+- `d5ceea6` — Soft `DELETE /v1/memories/{memory_id}` calling `PersistentMemoryService.archive()` (`409` on already archived/conflict).
+- `47960c3` — `README.md` rewrite + `.env.example` (benchmarks explicitly labeled as synthetic).
+- `18977b6` — Studio UI `X-API-Key` support (`#api-key-input`, `apiFetch()`), `typesafe` optional extra in `pyproject.toml`, release tag `v0.1.0`.
+- `1169952` — `POST /v1/chat` (`chat_provider.py` Gemini/Groq, retrieve-before-ingest, `<retrieved_memories>` delimiting, `MEMORY_CHAT_INGEST_ASSISTANT=false`), Studio UI Chat tab.
+- `3cd8e71` — Default models updated to `gemini-3.5-flash-lite` (`MEMORY_GEMINI_MODEL`) and `openai/gpt-oss-20b` (`MEMORY_GROQ_MODEL`); added opt-in `tests/phase6/test_live_providers.py` (skipped unless `RUN_LIVE_TESTS=1`).
+
+### Phase 0: Production Audit
+- Delivered `docs/PRODUCTION_READINESS.md` (later committed in `774dfa8`) covering P0/P1/P2 gaps across concurrency, multi-worker behavior, non-atomic boundaries, injection surfaces, auth/CORS, and supply chain.
+
+### Phase 1: Data Integrity & Concurrency (+ Hardening Pass — Pushed to `origin/main` at `2b92618`)
+- `5ba1372` — Versioned SQLite migrations (`src/memory_engine/storage/migrations.py`, v1–v2), startup `PRAGMA integrity_check`, `docs/adr/0001-sqlite-synchronous-and-migrations.md`.
+- `271d8c0` — `MemoryRepositoryProtocol` & `DuplicateMemoryError` in `canonical_repository.py`, contract tests (`test_repository_contract.py`).
+- `0a81469` — Atomic `evidence_records` table in SQLite + `ObjectStore.sweep_orphans()`, `docs/adr/0002-atomic-evidence-and-object-gc.md`.
+- `1c24fb4` — Partial `UNIQUE` index `idx_memories_active_dedup`, 8-thread + 4-process `spawn` dedup tests (`test_concurrent_duplicates.py`).
+- `fd0aed8` — SQLite-backed `IdempotencyMiddleware` (`MEMORY_IDEMPOTENCY_TTL_SECONDS=86400`).
+- `078be7b` — Unified `dream.sqlite3` with atomic `complete_with_result()` & stuck-job reaper `reap_stuck_jobs()` (`MEMORY_DREAM_LEASE_SECONDS=300`).
+- `8e1d726` — `index_sync_jobs` `dead_letter` status (`MEMORY_INDEX_SYNC_MAX_ATTEMPTS=10`), `SIGKILL` + Qdrant outage chaos recovery tests (`test_chaos_crash_recovery.py`).
+- **Hardening Pass:**
+  - `9ecb20d` — Migration v3: principal-scoped `idempotency_keys`, atomic `claim_idempotency_key()` (`in_progress` → `409`), no 5xx caching, `MEMORY_IDEMPOTENCY_MAX_RESPONSE_BYTES=1048576`.
+  - `4fb1b4b` — `ObjectStore.sweep_orphans()` default `min_age_seconds` = `MEMORY_OBJECT_GC_MIN_AGE_SECONDS` (`3600`s).
+  - `6e10806` — Migration v2 deterministically archives older active duplicates with `memory.archived` events + warning logs; `PATCH`/`POST` return `409` on `DuplicateMemoryError`.
+  - `b7f8f60` — `test_multiprocess_reads.py` confirming immediate two-process read visibility via SQLite.
+  - `924f5ac` — `StaleDreamAttemptError` rejecting completions from reaped Dream attempts.
+  - `3a1364e` — Default `MEMORY_SQLITE_SYNCHRONOUS=FULL` (`NORMAL` opt-in), updated ADR-0001.
+  - `2b92618` — README updated and pushed (`250 passed`).
+
+### Phase 2: Security & Multi-Tenancy (+ Hardening Pass — Local Only)
+- `fa19558` — Migration v4 (`tenant_id` on `memories`, `entities`, `domain_events`, `dream_relationships`, `api_keys`, `tenant_daily_usage`), full tenant scoping across SQLite, Qdrant, Graph, Dream, and API (`test_multi_tenancy.py`).
+- `8ddcfe6` — `src/memory_engine/api/keys.py` (`ApiKeyStore`), `keys_cli.py`, `/v1/admin/keys*` (`test_api_key_management.py`).
+- `2e36420` — Cypher `relation_type` & API `scope`/`tenant_id` regex allowlists, SQL/Cypher fuzz tests (`test_injection_fuzz.py`).
+- `ff3e168` — Control-char stripping, `MEMORY_PROMPT_MAX_CHARS_PER_MEMORY=800`, `<untrusted_data>` delimiters in JEV & chat (`test_prompt_injection_hygiene.py`).
+- `e0c3d1c` — `SecurityHeadersAndHardeningMiddleware` (`MEMORY_MAX_REQUEST_BYTES=1048576` → `413`, security headers, `Cache-Control: no-store` on `/v1/`, `MEMORY_ENV=production` disables `/docs`/`/redoc`/`/openapi.json`), strict empty `CORS_ORIGINS`, non-leaking global `500` handler.
+- `818ad80` — Pluggable `RateLimitStore` protocol, `MEMORY_TENANT_MAX_MEMORIES`, `MEMORY_TENANT_MAX_REQUESTS_PER_DAY`, `RedactingFilter` (`logging_config.py`), `validate_production_secrets()`.
+- `1bc7c08` — Non-root `Dockerfile` (`appuser`), `docs/THREAT_MODEL.md` (STRIDE).
+- **Hardening Pass:**
+  - `c1270d1` — Keyed `GraphIndex` & `EmbeddedGraphIndex` entities by `tenant_id` (`test_entity_tenant_isolation.py`).
+  - `0c137d7` — Switched `ApiKeyStore` to `HMAC-SHA256` + `MEMORY_KEY_PEPPER` (required `>=16` chars in prod), pre-hash IP failed-auth limiter (`MEMORY_FAILED_AUTH_RATE_LIMIT=30`).
+  - `62b9e8a` — Migration v5 (`admin_audit_log`), separated `tenant_admin` vs `platform_admin` (with `admin` alias), `GET /v1/admin/audit` (`test_admin_roles_and_audit.py`).
+  - `3d77094` — Per-tenant `ObjectStore` paths (`<root>/<tenant_id>/<2hex>/<62hex>`) + automatic `migrate_legacy_layout()`, `docs/adr/0003-per-tenant-object-store.md`.
+  - `420cb60`, `751e7e8` — Serialized `tenant_id` in `DreamQueue`, enforced tenant check on `GET /v1/dream/{job_id}`, dynamic OpenAPI tenant isolation sweep (`test_tenant_isolation_sweep.py`), direct SQLite repo isolation assertions.
+  - `f4118c7` — Enforced `MEMORY_TENANT_MAX_MEMORIES` atomically inside `SQLiteMemoryRepository.create()` `BEGIN IMMEDIATE` transaction (`TenantQuotaExceededError` → `429`).
+  - `1a23041` — Upgraded vulnerable deps (`filelock`, `opentelemetry-api`, `pyasn1`, `setuptools`, `certifi`), verified `pip-audit` clean, generated 103-package SHA-256 hashed `requirements.lock`, updated `Dockerfile` (`--require-hashes`, pre-warms pinned embedding model revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, `trust_remote_code=False`).
+  - `4eddaa3` — Rightmost untrusted `X-Forwarded-For` hop parsing against `MEMORY_TRUSTED_PROXIES`; hashed env-key rate buckets (`env:<hash>`).
+  - `0e05e18` — `RedactingFilter` scrubs `exc_info` tracebacks and query-string secrets (`test_final_security_verifications.py`).
+
+### Phase 3: Privacy & Data Lifecycle (+ Hardening & Fix Pass — Local Only)
+- `372f918` — Migration v6 (`erasure_tombstones`); `DELETE /v1/admin/memories/{memory_id}/erase`, `DELETE /v1/admin/tenants/{tenant_id}`, `GET /v1/admin/erasures` (`platform_admin` only); cross-store erasure helpers on `ObjectStore`, `VectorIndex`, `GraphIndex`, `EmbeddedGraphIndex`, `DreamQueue` (`test_erasure.py`).
+- `9a19749` — `src/memory_engine/dreaming/retention.py` (`RetentionPolicy`, `RetentionReport`, `configured_retention_policy()`, `run_retention_pass()`), `POST /v1/admin/retention/run` (`dry_run=true` default, `test_retention.py`).
+- `1e58475` — `export_tenant_bundle()` + `GET /v1/export`; fixed missing `tenant_id` on `domain_events` in `update()`, `transition()`, and `create_superseding()` (`test_tenant_export.py`).
+- `e2a8179` — `src/memory_engine/formation/pii.py` (`PIIRedactor`, `RegexPIIRedactor`, `MEMORY_PII_REDACTION_ENABLED=false`), `docs/PRIVACY_AND_PII.md`, README & `.env.example` updates (`test_pii_redaction.py`).
+- **Hardening Pass:**
+  - `994ae7a` — Removed 159 lines of dead/duplicate `IdempotencyMiddleware` code in `middleware.py`; tenant-scoped `_principal_id()`.
+  - `452314c` — Migration v7 repairing existing `domain_events.tenant_id` by joining on `memories.memory_id` (`test_domain_events_migration.py`).
+  - `c44b240` — Purged `idempotency_keys` on `erase_tenant()`; added exhaustive `assert_no_residue()` sweep across every table in both DBs, `ObjectStore`, Qdrant `:memory:`, and graph (`test_erasure_completeness.py`).
+  - `eda107a` — Migration v8 (`status`, `reason`, `affected_ids_json`, `pending_hashes_json` on `erasure_tombstones`); durable `'erasing'` → `'completed'` tombstones with 3 retries + startup `resume_pending_erasures()`; `IndexSynchronizer.reconcile()` prunes orphan Qdrant/graph entries via `list_memory_ids()`; lineage reporting + `?cascade=true`; fixed missing `tenant_id` in `create_superseding()` `INSERT INTO memories` (`test_durable_erasure.py`).
+  - `06c8593` — Enabled `PRAGMA secure_delete = ON` + `PRAGMA wal_checkpoint(TRUNCATE)` post-erasure; added `src/memory_engine/api/erasure_cli.py` (`replay-erasures`, `test_replay_erasures.py`).
+  - `322655e` — Added `MEMORY_RETENTION_HARD_DELETE_AFTER_DAYS` (`0` = off) using `erase_memory(..., reason="retention")`; verified retrieval handles missing evidence gracefully.
+  - `d571ba0` — Hardened `GET /v1/export`: `include_evidence_bytes=false` default, `MEMORY_EXPORT_MAX_BYTES` (`10 MiB` → `413`), `MEMORY_EXPORT_RATE_LIMIT_REQUESTS` (`5`/window → `429`), `tenant.export` audit log, verified zero secrets/keys/idempotency data exported.
+  - `a2331d0` — Applied `RegexPIIRedactor` across `POST /v1/memories` (before `ObjectStore` write), `PATCH /v1/memories/{id}`, `PersistentMemoryService.create()`, and `update()`; tightened `docs/PRIVACY_AND_PII.md` (best-effort, originals not retained, no compliance guarantee).
+  - `774dfa8` — Committed `docs/PRODUCTION_READINESS.md`, added `.agents/` and `skills-lock.json` to `.gitignore`, untracked `models.cpython-314.pyc`.
+- **Pre-Phase-4 Fix Pass:**
+  - `f945d37` — Migration v9 adding `tenant_id` column to `idempotency_keys` (backfilled from `principal_id`); `erase_tenant()` deletes by exact equality (never `LIKE`); added `validate_tenant_id()` (`^[A-Za-z0-9._-]{1,128}$`, excluding `.` and `..`) enforced in `keys.py` (`test_idempotency_tenant_column.py`).
+  - `934e3c4` — Added PII redaction in `create_superseding()` (before `normalize_content_hash()`), included `dream_relationships`-linked memories in `affected_memory_ids`, verified completed tombstones clear `pending_hashes_json` (`test_fix_pass_items.py`).
+  - `c964635` — **Fixed real SQLite FD leak:** wrapped `_connect()` with `@contextmanager` (`commit`/`rollback`/`close`) in `SQLiteMemoryRepository`, `ApiKeyStore`, `DreamQueue`, and `DreamResultStore`; replaced `HTTP_422_UNPROCESSABLE_ENTITY` with `HTTP_422_UNPROCESSABLE_CONTENT`; enabled `filterwarnings = ["error", ...]` in `pyproject.toml`.
+  - **Secret Scan (`gitleaks 8.30.1`):**
+    - `git log --all --diff-filter=A -- .env '*.env'` → empty (no `.env` ever committed).
+    - Full git history (58 commits) → **0 real secrets** (2 false-positive dummy test strings in `test_final_security_verifications.py`).
+    - Working tree → flagged only the 3 real API keys inside gitignored `.env` + those same 2 dummy test strings.
+
+### Phase 4: Resilience & Degraded Operation (Local Only)
+- `3a97077` — `src/memory_engine/resilience.py`: thread-safe 3-state `CircuitBreaker` (`closed`/`open`/`half_open`), `CircuitOpenError`, jittered exponential backoff `retry_with_backoff()`, and env validators (`MEMORY_CB_FAILURE_THRESHOLD=5`, `MEMORY_CB_RECOVERY_SECONDS=30`, `MEMORY_MAX_CONCURRENT_REQUESTS=64`, `MEMORY_MAX_CONTEXT_TOKENS=8000`, `MEMORY_EMBEDDING_BATCH_SIZE=64`). Wired into `GeminiChatProvider` and `GroqChatProvider`.
+- `7b4cc1f` — Graceful degradation in `RetrievalEngine`: Qdrant/embedding failure → `retrieval_mode="lexical"`, graph failure → `retrieval_mode="vector_only"`, `max_context_tokens` capped; added `ConcurrencyLimitMiddleware` (`503` + `Retry-After: 1`, `error_code="backpressure"`); additive `retrieval_mode` & `degraded_reasons` fields on `MemoryRetrieveResponse` and `ChatResponse`; `app.state.ready` / `app.state.embedding_status` (optional warmup via `MEMORY_WARM_EMBEDDINGS_ON_STARTUP=false`); structured `error_code` (`circuit_open`, `provider_unavailable`, `provider_not_configured`) on `503`.
+- `deac29e` — Fault-injection test suite (`tests/phase6/test_resilience_and_degradation.py`), relaxed brittle 0.5s wall-clock assertion on `test_1000_invalid_keys` to `1.0s`, documented Phase 4 env vars in `.env.example` and `README.md`.
+
+### Current Environment Blockers (Pending User Action)
+- **Python 3.12 not installed locally** (Homebrew has `python@3.14` = 3.14.8 and `python@3.15`; `Dockerfile` uses `python:3.12-slim`).
+- **Docker Desktop daemon not running** (`unix:///Users/aditya/.docker/run/docker.sock` unavailable), so rebuilding the container with a 3.12-generated `requirements.lock` and running pytest inside Docker are pending.
+
+### SQLite Schema Migrations Summary (v1 → v9)
+| Version | Name | Key Changes |
+|---|---|---|
+| v1 | `initial_canonical_schema` | `memories`, `domain_events`, `dream_relationships`, `index_sync_jobs`, `entities` |
+| v2 | `atomic_evidence_dedup_idempotency_and_indexes` | `scope`/`status`/`normalized_hash`, partial unique dedup index, `evidence_records`, `idempotency_keys`, `index_sync_jobs.status` |
+| v3 | `scoped_in_progress_idempotency` | `principal_id` PK scoping + `in_progress` lock |
+| v4 | `multi_tenancy_api_keys_and_quotas` | `tenant_id` across core tables, `api_keys`, `tenant_daily_usage` |
+| v5 | `admin_audit_log` | Append-only `admin_audit_log` table |
+| v6 | `erasure_tombstones` | Minimal non-content `erasure_tombstones` table |
+| v7 | `repair_domain_events_tenant_id` | Backfills mismatched `domain_events.tenant_id` from `memories` |
+| v8 | `durable_erasure_tombstone_status_and_lineage` | `status`, `reason`, `affected_ids_json`, `pending_hashes_json` |
+| v9 | `idempotency_keys_tenant_id_column` | `idempotency_keys.tenant_id` + backfill + index |
+
+### Remaining Phases (Not Yet Started)
+- **Phase 5:** Observability & Operations (structured JSON logs + `X-Request-ID`, Prometheus `/metrics`, `/ready`, optional OpenTelemetry, SQLite online backup + restore drill, runbooks & alert rules).
+- **Phase 6:** Performance & Scale (SLOs, load/soak tests, profiling, Dream pairwise candidate bounding, embedding LRU cache, scale-out path).
+- **Phase 7:** Product Correctness & Quality (LoCoMo/LongMemEval benchmark harness, CI quality gate, JEV/Dream confusion matrix, `as_of` historical queries).
+- **Phase 8:** Release Engineering (GitHub Actions CI matrix `3.11`/`3.12`/`3.14`, multi-stage Docker + Compose stack with Prometheus/Grafana, `CHANGELOG.md`, deployment & rollback guide).
