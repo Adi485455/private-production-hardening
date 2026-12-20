@@ -108,7 +108,7 @@ def test_idempotency_in_progress_returns_409_and_5xx_or_oversized_not_cached(ide
     import hashlib, json
     payload = {"content": "In progress test", "source": "test", "scope": "user"}
     req_hash = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
-    repo.claim_idempotency_key("anonymous", "busy-k", "POST", "/v1/memories", request_hash=req_hash, ttl_seconds=60)
+    repo.claim_idempotency_key("tenant:default:anonymous", "busy-k", "POST", "/v1/memories", request_hash=req_hash, ttl_seconds=60)
     r_busy = client.post("/v1/memories", json=payload, headers={"Idempotency-Key": "busy-k"})
     assert r_busy.status_code == 409
 
