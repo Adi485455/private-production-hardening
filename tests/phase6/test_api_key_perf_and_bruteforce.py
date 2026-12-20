@@ -30,12 +30,12 @@ def test_1000_invalid_keys_no_cpu_amplification_and_pre_hash_rate_limit(tmp_path
     store = ApiKeyStore(db_path)
     kid, valid_raw = store.create_key(tenant_id="t1", name="k1")
 
-    # 1000 invalid key verifications via HMAC-SHA256 should take well under 1.0s
+    # 1000 invalid key verifications via HMAC-SHA256 should take well under 0.5s
     t0 = time.perf_counter()
     for i in range(1000):
         assert store.verify_key(f"cme_{kid}_invalid{i}") is None
     invalid_elapsed = time.perf_counter() - t0
-    assert invalid_elapsed < 1.0
+    assert invalid_elapsed < 0.5
 
     # Pre-hash failed-auth IP rate limit blocks brute-force with 429 before hashing
     monkeypatch.setenv("MEMORY_FAILED_AUTH_RATE_LIMIT", "3")

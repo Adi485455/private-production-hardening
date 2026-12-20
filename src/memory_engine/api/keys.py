@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import RLock
 from typing import Iterator
 from uuid import uuid4
 
@@ -49,25 +50,38 @@ class ApiKeyStore:
 
     def __init__(self, database_path: str | Path) -> None:
         self.database_path = str(database_path)
+        self._lock = RLock()
+        self._conn: sqlite3.Connection | None = None
         if self.database_path != ":memory:":
             Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             run_migrations(conn, check_integrity=False)
 
+    def _ensure_conn(self) -> sqlite3.Connection:
+        if self._conn is None:
+            conn = sqlite3.connect(self.database_path, timeout=10.0, check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            apply_sqlite_pragmas(conn)
+            self._conn = conn
+        return self._conn
+
+    def close(self) -> None:
+        with self._lock:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None
+
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(self.database_path, timeout=10.0)
-        conn.row_factory = sqlite3.Row
-        apply_sqlite_pragmas(conn)
-        try:
-            yield conn
-        except Exception:
-            conn.rollback()
-            raise
-        else:
-            conn.commit()
-        finally:
-            conn.close()
+        with self._lock:
+            conn = self._ensure_conn()
+            try:
+                yield conn
+            except Exception:
+                conn.rollback()
+                raise
+            else:
+                conn.commit()
 
     def has_active_keys(self) -> bool:
         with self._connect() as conn:

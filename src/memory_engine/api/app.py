@@ -208,6 +208,27 @@ async def tenant_quota_error_handler(_, exc: TenantQuotaExceededError) -> JSONRe
     )
 
 
+import sqlite3 as _sqlite3
+
+
+@app.exception_handler(_sqlite3.OperationalError)
+async def sqlite_operational_error_handler(_, exc: _sqlite3.OperationalError) -> JSONResponse:
+    msg = str(exc).lower()
+    if "locked" in msg or "busy" in msg:
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"detail": "Database busy; please retry", "error_code": "db_busy"},
+            headers={"Retry-After": "1"},
+        )
+    import logging
+
+    logging.getLogger(__name__).error("Unhandled SQLite OperationalError (%s)", type(exc).__name__)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "Internal server error", "error_code": "internal_error"},
+    )
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(_, exc: Exception) -> JSONResponse:
     import logging
