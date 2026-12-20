@@ -1,0 +1,29 @@
+{
+  "title": "Cognitive Memory Engine — Operations",
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "title": "HTTP Request Rate by Route",
+      "type": "timeseries",
+      "targets": [{ "expr": "sum by (route, status) (rate(http_requests_total[5m]))" }]
+    },
+    {
+      "title": "HTTP p95 Latency (s)",
+      "type": "timeseries",
+      "targets": [{ "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))" }]
+    },
+    {
+      "title": "Index Sync Queue & Dead Letters",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "index_sync_pending_jobs", "legendFormat": "pending" },
+        { "expr": "index_sync_dead_letter_jobs", "legendFormat": "dead_letter" }
+      ]
+    },
+    {
+      "title": "Erasures In Progress",
+      "type": "stat",
+      "targets": [{ "expr": "erasure_jobs_in_progress" }]
+    }
+  ]
+}
