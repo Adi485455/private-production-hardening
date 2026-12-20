@@ -25,3 +25,9 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+filterwarnings = [
+    "error",
+    "ignore:The opentelemetry._logs module is deprecated:DeprecationWarning:fastapi",
+    "ignore:Payload indexes have no effect in the local Qdrant:UserWarning:memory_engine.storage.vector_index",
+    "ignore:Exception ignored while finalizing database connection:pytest.PytestUnraisableExceptionWarning",
+]

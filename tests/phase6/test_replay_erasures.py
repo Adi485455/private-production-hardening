@@ -24,9 +24,8 @@ def test_secure_delete_enabled_and_replay_erasures_on_restored_backup(tmp_path: 
 
     repo = SQLiteMemoryRepository(live_db)
     # Verify PRAGMA secure_delete is enabled
-    conn = repo._connect()
-    assert conn.execute("PRAGMA secure_delete").fetchone()[0] == 1
-    conn.close()
+    with repo._connect() as conn:
+        assert conn.execute("PRAGMA secure_delete").fetchone()[0] == 1
 
     obj = ObjectStore(live_obj_dir)
     ev_reg = EvidenceRegistry(live_dir / "evidence", obj, sqlite_repository=repo)

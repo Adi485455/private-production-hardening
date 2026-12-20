@@ -1,6 +1,7 @@
 """Tests for salted-hash API keys, scopes, rotation, revocation, admin endpoints, and CLI."""
 
 import json
+from contextlib import closing
 import sqlite3
 
 from fastapi.testclient import TestClient
@@ -33,7 +34,7 @@ def test_salted_hash_storage_scopes_rotation_revocation_and_cli(tmp_path, monkey
     write_id, write_raw = store.create_key(tenant_id="t1", name="writer", scopes=("read", "write"))
 
     # Plaintext keys must NEVER exist in SQLite
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn:
         rows = conn.execute("SELECT salt, key_hash FROM api_keys").fetchall()
         assert len(rows) == 3
         for salt, kh in rows:

@@ -1,6 +1,7 @@
 """Tests for SQLite schema migrations, startup integrity checks, and durability pragmas."""
 
 import json
+from contextlib import closing
 import sqlite3
 from datetime import datetime, timezone
 
@@ -48,7 +49,7 @@ def test_migrates_legacy_v0_schema_preserving_real_data(tmp_path):
     assert got.content == "Legacy memory about Project Orion."
     assert got.scope == "legacy-scope"
 
-    with sqlite3.connect(db_path) as check:
+    with closing(sqlite3.connect(db_path)) as check:
         ver = check.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
         assert ver == LATEST_SCHEMA_VERSION
         row = check.execute("SELECT scope, status, normalized_hash FROM memories WHERE memory_id = ?", (mid,)).fetchone()
@@ -61,7 +62,7 @@ def test_refuses_to_start_against_newer_schema(tmp_path):
     db_path = tmp_path / "future.sqlite3"
     SQLiteMemoryRepository(db_path)
 
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn:
         conn.execute(
             "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)",
             (LATEST_SCHEMA_VERSION + 5, "future_migration", datetime.now(timezone.utc).isoformat()),
@@ -168,7 +169,7 @@ def test_patch_update_recomputes_hash_and_returns_409_on_active_collision(tmp_pa
             # Non-colliding update -> 200 and updates normalized_hash
             ok = client.patch(f"/v1/memories/{m2}", json={"expected_version": 1, "content": "Fact Gamma"})
             assert ok.status_code == 200
-            with sqlite3.connect(root / "memories.sqlite3") as conn:
+            with closing(sqlite3.connect(root / "memories.sqlite3")) as conn:
                 h = conn.execute("SELECT normalized_hash FROM memories WHERE memory_id = ?", (m2,)).fetchone()[0]
                 from memory_engine.storage.migrations import normalize_content_hash
                 assert h == normalize_content_hash("Fact Gamma")

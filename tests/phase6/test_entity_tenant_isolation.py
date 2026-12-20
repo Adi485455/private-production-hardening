@@ -1,5 +1,6 @@
 """Tests for tenant-scoped EntityId derivation, SQLite rows, and Graph nodes."""
 
+from contextlib import closing
 import sqlite3
 
 from memory_engine.api.orchestrator import MemoryOrchestrator
@@ -43,6 +44,6 @@ def test_two_tenants_same_entity_name_have_separate_ids_rows_and_graph_nodes(tmp
     assert graph.search_related_memories(str(id_a), scope="user", tenant_id="tenant_b") == []
 
     # Legacy entity rows default to tenant_id='default'
-    with sqlite3.connect(root / "memories.sqlite3") as conn:
+    with closing(sqlite3.connect(root / "memories.sqlite3")) as conn:
         tenants = {row[0] for row in conn.execute("SELECT DISTINCT tenant_id FROM entities").fetchall()}
         assert tenants == {"tenant_a", "tenant_b"}

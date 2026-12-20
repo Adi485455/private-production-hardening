@@ -8,9 +8,11 @@ import json
 import os
 import secrets
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterator
 from uuid import uuid4
 
 from memory_engine.storage.migrations import apply_sqlite_pragmas, run_migrations, validate_tenant_id
@@ -52,11 +54,20 @@ class ApiKeyStore:
         with self._connect() as conn:
             run_migrations(conn, check_integrity=False)
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(self.database_path, timeout=10.0)
         conn.row_factory = sqlite3.Row
         apply_sqlite_pragmas(conn)
-        return conn
+        try:
+            yield conn
+        except Exception:
+            conn.rollback()
+            raise
+        else:
+            conn.commit()
+        finally:
+            conn.close()
 
     def has_active_keys(self) -> bool:
         with self._connect() as conn:
