@@ -12,7 +12,7 @@ from uuid import uuid4
 
 logger = logging.getLogger(__name__)
 
-LATEST_SCHEMA_VERSION = 6
+LATEST_SCHEMA_VERSION = 7
 
 
 def normalize_content_hash(content: str) -> str:
@@ -104,6 +104,10 @@ def run_migrations(connection: sqlite3.Connection, *, check_integrity: bool = Fa
     if current_version < 6:
         _apply_v6(connection)
         _record_migration(connection, 6, "erasure_tombstones")
+
+    if current_version < 7:
+        _apply_v7(connection)
+        _record_migration(connection, 7, "repair_domain_events_tenant_id")
 
     return LATEST_SCHEMA_VERSION
 
@@ -446,5 +450,23 @@ def _apply_v6(connection: sqlite3.Connection) -> None:
     )
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_erasure_tombstones_tenant ON erasure_tombstones(target_tenant_id, erased_at)"
+    )
+    connection.commit()
+
+
+def _apply_v7(connection: sqlite3.Connection) -> None:
+    """Backfill/repair domain_events.tenant_id from canonical memories by memory_id."""
+    connection.execute(
+        """
+        UPDATE domain_events
+        SET tenant_id = (
+            SELECT m.tenant_id FROM memories m WHERE m.memory_id = domain_events.memory_id
+        )
+        WHERE EXISTS (
+            SELECT 1 FROM memories m
+            WHERE m.memory_id = domain_events.memory_id
+              AND m.tenant_id != domain_events.tenant_id
+        )
+        """
     )
     connection.commit()
