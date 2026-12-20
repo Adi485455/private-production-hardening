@@ -184,7 +184,7 @@
 >
 > **Current HEAD:** see `git log -1` (pushed to `origin/main` up to `2b92618`; Phases 2–4 commits are **local only, not pushed**).  
 > **Current SQLite Schema Version:** `10` (`LATEST_SCHEMA_VERSION = 10` in `src/memory_engine/storage/migrations.py`).  
-> **Latest Verified Test Count:** **`320 passed, 2 skipped, 0 warnings`** (locally on Python 3.14.8 with `filterwarnings = ["error", ...]`; `python:3.12-slim` Docker pip download hit `ReadTimeoutError` on `files.pythonhosted.org`).  
+> **Latest Verified Test Count:** **`328 passed, 2 skipped, 0 warnings`** (locally on Python 3.14.8 with `filterwarnings = ["error", ...]`; container build/test blocked by Docker Desktop → `files.pythonhosted.org` timeout).  
 > **Note:** Earlier roadmap items #1 (`POST /v1/chat`), #3 (`DELETE /v1/memories/{memory_id}`), #8 (API auth & rate limiting), and #10 (`MEMORY_JEV_PROVIDER`) are now **DONE**.
 
 ### Non-Negotiable Invariants (Preserved Across All Phases)
@@ -303,8 +303,14 @@
 | v9 | `idempotency_keys_tenant_id_column` | `idempotency_keys.tenant_id` + backfill + index |
 | v10 | `worker_leases_for_sync_and_erasure` | `lease_owner`, `lease_expires_at` on `index_sync_jobs` and `erasure_tombstones` |
 
+### Phase 5: Observability & Operations (+ Leftovers & Minimal CI — Local Only)
+- `fc0aa2d` — Part A leftovers: real-process `SIGTERM` test confirming an in-flight slow request completes with `200`, `check_queue_depth` on `create_superseding()`, and erasure lease-expiry reclaim test (`test_phase5_leftovers.py`).
+- `a36f793` — Minimal CI (`.github/workflows/ci.yml`): `lock` (`linux/amd64` + `linux/arm64` CPU-only `uv pip compile --generate-hashes`), `test-container` (Docker build + pytest on 3.12), `test-host` (3.12 + 3.14 allowed-to-fail), `security` (`gitleaks` + `pip-audit`), `restore-drill`.
+- `27f08ff` — `src/memory_engine/api/observability.py`: `JsonLogFormatter` (redacted structured JSON), `RequestObservabilityMiddleware` (`X-Request-ID` propagation, request metrics/logs without content/secrets), pure-Python bounded-label Prometheus `/metrics` (`http_requests_total`, `http_request_duration_seconds`, `rate_limit_rejections_total`, `index_sync_pending_jobs`, `index_sync_dead_letter_jobs`, `erasure_jobs_in_progress`), gated by `MEMORY_METRICS_TOKEN` or `platform_admin`; canary leak test (`test_observability.py`).
+- `38744ed` — Online SQLite backup CLI (`src/memory_engine/api/backup_cli.py`, `sqlite3.backup()` + ObjectStore copy + SHA-256 `manifest.json`) & `scripts/restore_drill.py` (`integrity_check`, `replay-erasures`, fails if any erased ID reappears; `test_backup_and_restore_drill.py`).
+- `39af786` — Prometheus alert rules (`monitoring/alerts.yml`), scrape config (`monitoring/prometheus.yml`), Grafana starter dashboard (`monitoring/grafana-dashboard.json`), extended `compose.yaml` (Prometheus + Grafana), and 8 runbooks in `docs/runbooks/` (`index-drift`, `stuck-dream-jobs`, `dead-letter-queue`, `restore-from-backup`, `key-rotation`, `schema-migration`, `provider-outage`, `stuck-erasure`).
+
 ### Remaining Phases (Not Yet Started)
-- **Phase 5:** Observability & Operations (structured JSON logs + `X-Request-ID`, Prometheus `/metrics`, `/ready`, optional OpenTelemetry, SQLite online backup + restore drill, runbooks & alert rules).
 - **Phase 6:** Performance & Scale (SLOs, load/soak tests, profiling, Dream pairwise candidate bounding, embedding LRU cache, scale-out path).
 - **Phase 7:** Product Correctness & Quality (LoCoMo/LongMemEval benchmark harness, CI quality gate, JEV/Dream confusion matrix, `as_of` historical queries).
 - **Phase 8:** Release Engineering (GitHub Actions CI matrix `3.11`/`3.12`/`3.14`, multi-stage Docker + Compose stack with Prometheus/Grafana, `CHANGELOG.md`, deployment & rollback guide).
