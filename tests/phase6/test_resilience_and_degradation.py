@@ -87,10 +87,9 @@ def test_retry_with_backoff_recovers_on_transient_failure() -> None:
 
 
 def test_retrieval_degrades_qdrant_down_graph_down_and_embedding_failure(tmp_path: Path) -> None:
-    from memory_engine.retrieval.engine import get_retrieval_breaker
+    from memory_engine.retrieval.engine import reset_retrieval_breakers
 
-    get_retrieval_breaker("vector").reset()
-    get_retrieval_breaker("graph").reset()
+    reset_retrieval_breakers()
     repo = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
     obj = ObjectStore(tmp_path / "objects")
     ev_reg = EvidenceRegistry(tmp_path / "evidence", obj, sqlite_repository=repo)
