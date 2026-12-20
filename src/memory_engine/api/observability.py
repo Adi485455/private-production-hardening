@@ -7,6 +7,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -23,6 +24,15 @@ REQUEST_ID_CTX: contextvars.ContextVar[str] = contextvars.ContextVar("request_id
 TENANT_ID_CTX: contextvars.ContextVar[str] = contextvars.ContextVar("tenant_id", default="-")
 
 _HIST_BUCKETS: tuple[float, ...] = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
+_SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def sanitize_request_id(raw: str | None) -> str:
+    """Accept only ^[A-Za-z0-9._-]{1,64}$; otherwise generate a fresh UUID hex."""
+    candidate = (raw or "").strip()
+    if _SAFE_REQUEST_ID_RE.match(candidate):
+        return candidate
+    return uuid4().hex
 
 
 class JsonLogFormatter(logging.Formatter):
@@ -130,7 +140,7 @@ def route_template(request: Request) -> str:
 
 
 def authorize_metrics_request(request: Request) -> bool:
-    """Allow /metrics via MEMORY_METRICS_TOKEN or platform_admin scope."""
+    """Allow /metrics via MEMORY_METRICS_TOKEN or authenticated platform_admin scope."""
     token = os.getenv("MEMORY_METRICS_TOKEN", "").strip()
     if token:
         provided = request.headers.get("X-Metrics-Token", "").strip()
@@ -140,6 +150,9 @@ def authorize_metrics_request(request: Request) -> bool:
                 provided = auth[7:].strip()
         if provided and hmac.compare_digest(provided, token):
             return True
+    key_id = getattr(request.state, "key_id", "anonymous")
+    if key_id == "anonymous" and token:
+        return False
     scopes = getattr(request.state, "scopes", frozenset())
     return bool(scopes & {"platform_admin", "admin"})
 
@@ -148,7 +161,7 @@ class RequestObservabilityMiddleware(BaseHTTPMiddleware):
     """Propagate X-Request-ID, record bounded Prometheus metrics, and log metadata."""
 
     async def dispatch(self, request: Request, call_next):
-        req_id = request.headers.get("X-Request-ID", "").strip() or uuid4().hex
+        req_id = sanitize_request_id(request.headers.get("X-Request-ID"))
         tok_req = REQUEST_ID_CTX.set(req_id)
         tok_ten = TENANT_ID_CTX.set(getattr(request.state, "tenant_id", "-"))
         t0 = time.perf_counter()

@@ -72,6 +72,12 @@ class CircuitBreaker:
             if self._state == "half_open" or self._failure_count >= self.failure_threshold:
                 self._state = "open"
                 self._opened_at = time.monotonic()
+                try:
+                    from memory_engine.api.observability import METRICS
+
+                    METRICS.inc("circuit_breaker_state_changes_total", {"breaker": self.name, "state": "open"})
+                except Exception:
+                    pass
                 logger.warning(
                     "Circuit breaker %r opened after %d failures",
                     self.name,

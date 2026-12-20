@@ -56,3 +56,17 @@ groups:
         labels: { severity: critical }
         annotations:
           summary: "Cognitive Memory API target is down or unreachable"
+
+      - alert: RetrievalModeDegraded
+        expr: sum(rate(retrieval_mode_total{mode!="hybrid"}[10m])) / clamp_min(sum(rate(retrieval_mode_total[10m])), 0.001) > 0.25
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 25% of retrievals are degraded (non-hybrid)"
+
+      - alert: HighJevFallbackRate
+        expr: rate(jev_fallback_total[5m]) > 0.5
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Elevated JEV fallback rate to deterministic backend"

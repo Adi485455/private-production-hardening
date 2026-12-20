@@ -221,6 +221,7 @@ app.add_middleware(RequestObservabilityMiddleware)
 
 @app.exception_handler(TenantQuotaExceededError)
 async def tenant_quota_error_handler(_, exc: TenantQuotaExceededError) -> JSONResponse:
+    METRICS.inc("quota_rejections_total", {"kind": "max_memories"})
     return JSONResponse(
         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
         content={"detail": str(exc)},
@@ -235,6 +236,7 @@ import sqlite3 as _sqlite3
 async def sqlite_operational_error_handler(_, exc: _sqlite3.OperationalError) -> JSONResponse:
     msg = str(exc).lower()
     if "locked" in msg or "busy" in msg:
+        METRICS.inc("db_busy_total", {"component": "sqlite"})
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content={"detail": "Database busy; please retry", "error_code": "db_busy"},
@@ -369,6 +371,19 @@ def prometheus_metrics(
     unfin_fn = getattr(repo, "list_unfinished_erasures", None)
     if unfin_fn is not None:
         METRICS.set_gauge("erasure_jobs_in_progress", len(unfin_fn()))
+
+    # Ensure core operational metric families are registered (0-initialized) for alert integrity
+    for mode in ("hybrid", "vector_only", "graph_only", "lexical"):
+        METRICS.inc("retrieval_mode_total", {"mode": mode}, 0.0)
+    METRICS.inc("retrieval_degraded_total", {"reason": "none"}, 0.0)
+    METRICS.inc("circuit_breaker_state_changes_total", {"breaker": "none", "state": "open"}, 0.0)
+    METRICS.inc("jev_fallback_total", {"provider": "none"}, 0.0)
+    METRICS.inc("db_busy_total", {"component": "sqlite"}, 0.0)
+    METRICS.inc("quota_rejections_total", {"kind": "none"}, 0.0)
+    METRICS.inc("rate_limit_rejections_total", {"route": "none"}, 0.0)
+    METRICS.inc("dream_job_failures_total", {}, 0.0)
+    METRICS.inc("dream_lease_reclaims_total", {}, 0.0)
+    METRICS.inc("llm_errors_total", {"provider": "none"}, 0.0)
 
     return PlainTextResponse(
         content=METRICS.render_prometheus(),

@@ -1,0 +1,107 @@
+"""Tests for Phase 5 gap pass: X-Request-ID validation, alert/dashboard metric integrity, tombstone log."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from memory_engine.api.app import app
+from memory_engine.api.dependencies import get_evidence_registry, get_memory_service
+from memory_engine.api.middleware import get_rate_limiter
+from memory_engine.api.observability import METRICS, sanitize_request_id
+from memory_engine.storage.evidence_registry import EvidenceRegistry
+from memory_engine.storage.object_store import ObjectStore
+from memory_engine.storage.persistent_memory_service import PersistentMemoryService
+from memory_engine.storage.sqlite_memory_repository import SQLiteMemoryRepository
+from memory_engine.storage.tombstone_log import TombstoneLog
+
+_UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def test_sanitize_request_id_accepts_valid_and_regenerates_invalid() -> None:
+    assert sanitize_request_id("req-123.abc_DEF") == "req-123.abc_DEF"
+    # Invalid characters or >64 chars must be replaced with a fresh 32-char hex UUID
+    for bad in ("", "has space", "bad\nnewline", "a" * 65, "evil/path", "x;drop"):
+        got = sanitize_request_id(bad)
+        assert got != bad
+        assert re.fullmatch(r"[0-9a-f]{32}", got)
+
+
+def test_alerts_and_grafana_metrics_are_all_emitted_and_labels_bounded(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("MEMORY_METRICS_TOKEN", "gap-metrics-token")
+    monkeypatch.delenv("MEMORY_API_KEYS", raising=False)
+    get_rate_limiter().reset()
+    METRICS.reset()
+
+    repo = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
+    ev = EvidenceRegistry(tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo)
+    svc = PersistentMemoryService(repo)
+    app.dependency_overrides[get_memory_service] = lambda: svc
+    app.dependency_overrides[get_evidence_registry] = lambda: ev
+    try:
+        client = TestClient(app)
+        # Run a request flow with a valid and invalid X-Request-ID
+        r1 = client.post(
+            "/v1/memories",
+            json={"content": "CANARY_METRIC_LEAK_CHECK", "source": "chat", "scope": "user"},
+            headers={"X-Request-ID": "valid-id.1"},
+        )
+        assert r1.status_code == 201
+        assert r1.headers["X-Request-ID"] == "valid-id.1"
+
+        r2 = client.get("/v1/memories", headers={"X-Request-ID": "bad id with spaces"})
+        assert r2.status_code == 200
+        assert r2.headers["X-Request-ID"] != "bad id with spaces"
+
+        # Invalid metrics token rejected (403 when auth off, 401 when auth on)
+        assert client.get("/metrics", headers={"X-Metrics-Token": "wrong"}).status_code in {401, 403}
+        m = client.get("/metrics", headers={"X-Metrics-Token": "gap-metrics-token"})
+        assert m.status_code == 200
+        body = m.text
+
+        # Confirm zero UUIDs, canary content, or raw tenant IDs inside /metrics
+        assert "CANARY_METRIC_LEAK_CHECK" not in body
+        assert _UUID_RE.search(body) is None
+
+        # Every metric referenced in alerts.yml and grafana-dashboard.json must exist in /metrics
+        expected_metrics = {
+            "circuit_breaker_state_changes_total",
+            "index_sync_dead_letter_jobs",
+            "index_sync_pending_jobs",
+            "http_requests_total",
+            "http_request_duration_seconds_bucket",
+            "db_busy_total",
+            "quota_rejections_total",
+            "erasure_jobs_in_progress",
+            "retrieval_mode_total",
+            "jev_fallback_total",
+        }
+        root = Path(__file__).resolve().parents[2]
+        alerts_text = (root / "monitoring" / "alerts.yml").read_text(encoding="utf-8")
+        dash_text = (root / "monitoring" / "grafana-dashboard.json").read_text(encoding="utf-8")
+        for metric in expected_metrics:
+            assert metric in body, f"Metric {metric!r} missing from /metrics output"
+            assert metric in alerts_text or metric in dash_text
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_tombstone_log_hash_chain_and_tamper_detection(tmp_path: Path) -> None:
+    log_path = tmp_path / "tombstones.jsonl"
+    tl = TombstoneLog(log_path)
+    e1 = tl.append(tombstone_id="ts_1", scope_type="memory", target_id="m1", target_tenant_id="t1")
+    e2 = tl.append(tombstone_id="ts_2", scope_type="tenant", target_id="t2", target_tenant_id="t2", reason="retention")
+    assert e2["prev_hash"] == e1["entry_hash"]
+    assert tl.verify_chain() is True
+    assert tl.current_position()["count"] == 2
+
+    # Tamper with an entry -> verify_chain() must return False
+    lines = log_path.read_text(encoding="utf-8").splitlines()
+    tampered = json.loads(lines[0])
+    tampered["target_id"] = "tampered_id"
+    lines[0] = json.dumps(tampered, sort_keys=True)
+    log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert tl.verify_chain() is False

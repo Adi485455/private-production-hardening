@@ -47,10 +47,20 @@ def create_online_backup(data_dir: Path, backup_dir: Path) -> dict[str, object]:
         shutil.copytree(src_objects, dst_objects)
         object_count = sum(1 for p in dst_objects.rglob("*") if p.is_file())
 
+    tombstone_log_path = data_dir / "tombstones.jsonl"
+    tombstone_pos = {"count": 0, "head_hash": "0" * 64}
+    if tombstone_log_path.exists():
+        from memory_engine.storage.tombstone_log import TombstoneLog
+
+        tl = TombstoneLog(tombstone_log_path)
+        tombstone_pos = tl.current_position()
+        shutil.copy2(tombstone_log_path, backup_dir / "tombstones.jsonl")
+
     manifest = {
         "created_at": datetime.now(timezone.utc).isoformat(),
         "databases": checksums,
         "object_count": object_count,
+        "tombstone_log": tombstone_pos,
     }
     (backup_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
     return manifest
