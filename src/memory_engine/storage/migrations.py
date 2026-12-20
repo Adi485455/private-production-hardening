@@ -13,7 +13,7 @@ from uuid import uuid4
 
 logger = logging.getLogger(__name__)
 
-LATEST_SCHEMA_VERSION = 9
+LATEST_SCHEMA_VERSION = 10
 
 TENANT_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
@@ -129,6 +129,10 @@ def run_migrations(connection: sqlite3.Connection, *, check_integrity: bool = Fa
     if current_version < 9:
         _apply_v9(connection)
         _record_migration(connection, 9, "idempotency_keys_tenant_id_column")
+
+    if current_version < 10:
+        _apply_v10(connection)
+        _record_migration(connection, 10, "worker_leases_for_sync_and_erasure")
 
     return LATEST_SCHEMA_VERSION
 
@@ -541,4 +545,15 @@ def _apply_v9(connection: sqlite3.Connection) -> None:
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_idempotency_tenant ON idempotency_keys(tenant_id)"
     )
+    connection.commit()
+
+
+def _apply_v10(connection: sqlite3.Connection) -> None:
+    """Add lease_owner and lease_expires_at columns for multi-worker claim safety."""
+    for table in ("index_sync_jobs", "erasure_tombstones"):
+        cols = _column_names(connection, table)
+        if "lease_owner" not in cols:
+            connection.execute(f"ALTER TABLE {table} ADD COLUMN lease_owner TEXT")
+        if "lease_expires_at" not in cols:
+            connection.execute(f"ALTER TABLE {table} ADD COLUMN lease_expires_at TEXT")
     connection.commit()

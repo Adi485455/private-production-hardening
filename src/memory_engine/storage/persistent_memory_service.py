@@ -518,13 +518,26 @@ class PersistentMemoryService:
                 ok = False
         return ok, objs_deleted, jobs_deleted
 
-    def resume_pending_erasures(self, *, object_store=None, dream_queue=None) -> int:
-        """Resume any unfinished erasure tombstones (status='erasing') on startup."""
+    def resume_pending_erasures(
+        self,
+        *,
+        object_store=None,
+        dream_queue=None,
+        owner_id: str | None = None,
+        lease_seconds: float = 60.0,
+    ) -> int:
+        """Resume unfinished erasure tombstones using atomic leases to avoid double-execution."""
+        import os
+        import socket
+
         if not self._sqlite_mode:
             return 0
-        unfinished = self.repository.list_unfinished_erasures()
+        worker_owner = owner_id or f"{socket.gethostname()}:{os.getpid()}"
         completed = 0
-        for job in unfinished:
+        while True:
+            job = self.repository.claim_unfinished_erasure(worker_owner, lease_seconds=lease_seconds)
+            if job is None:
+                break
             if job["scope_type"] == "memory":
                 ok = self._cleanup_memory_derived_stores(
                     job["target_id"],

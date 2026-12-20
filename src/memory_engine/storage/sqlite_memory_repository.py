@@ -1568,6 +1568,88 @@ class SQLiteMemoryRepository:
             for row in rows
         )
 
+    def claim_unfinished_erasure(
+        self,
+        owner_id: str,
+        *,
+        lease_seconds: float = 60.0,
+    ) -> dict[str, object] | None:
+        """Atomically lease one unfinished erasure tombstone so two workers never run it."""
+        from datetime import timedelta
+
+        now = datetime.now(timezone.utc)
+        now_iso = now.isoformat()
+        expires_iso = (now + timedelta(seconds=lease_seconds)).isoformat()
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                """
+                SELECT * FROM erasure_tombstones
+                WHERE status = 'erasing'
+                  AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
+                ORDER BY erased_at ASC
+                LIMIT 1
+                """,
+                (now_iso,),
+            ).fetchone()
+            if row is None:
+                connection.commit()
+                return None
+            connection.execute(
+                "UPDATE erasure_tombstones SET lease_owner = ?, lease_expires_at = ? WHERE tombstone_id = ?",
+                (owner_id, expires_iso, row["tombstone_id"]),
+            )
+            connection.commit()
+            return {
+                "tombstone_id": row["tombstone_id"],
+                "scope_type": row["scope_type"],
+                "target_id": row["target_id"],
+                "target_tenant_id": row["target_tenant_id"],
+                "erased_at": row["erased_at"],
+                "pending_hashes": json.loads(row["pending_hashes_json"]),
+                "lease_owner": owner_id,
+                "lease_expires_at": expires_iso,
+            }
+
+    def claim_pending_index_sync_jobs(
+        self,
+        owner_id: str,
+        *,
+        lease_seconds: float = 60.0,
+        limit: int = 50,
+    ) -> tuple[dict, ...]:
+        """Atomically lease pending index_sync_jobs so two workers never claim the same row."""
+        from datetime import timedelta
+
+        now = datetime.now(timezone.utc)
+        now_iso = now.isoformat()
+        expires_iso = (now + timedelta(seconds=lease_seconds)).isoformat()
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            rows = connection.execute(
+                """
+                SELECT memory_id, requested_version, attempts, last_error, updated_at, status
+                FROM index_sync_jobs
+                WHERE status = 'pending'
+                  AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
+                ORDER BY updated_at ASC, memory_id ASC
+                LIMIT ?
+                """,
+                (now_iso, limit),
+            ).fetchall()
+            claimed: list[dict] = []
+            for r in rows:
+                connection.execute(
+                    "UPDATE index_sync_jobs SET lease_owner = ?, lease_expires_at = ? WHERE memory_id = ?",
+                    (owner_id, expires_iso, r["memory_id"]),
+                )
+                d = dict(r)
+                d["lease_owner"] = owner_id
+                d["lease_expires_at"] = expires_iso
+                claimed.append(d)
+            connection.commit()
+            return tuple(claimed)
+
     def checkpoint_wal_truncate(self) -> None:
         """Force a WAL TRUNCATE checkpoint after erasure to clear old WAL frames."""
         if self.database_path == ":memory:":
