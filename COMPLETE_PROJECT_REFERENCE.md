@@ -182,9 +182,9 @@
 
 > **Living Status:** This section tracks every commit, invariant check, schema migration, ADR, audit result, and test count from the production-grade hardening effort onward. Updated after **every** phase and fix pass.
 >
-> **Current HEAD:** `deac29e` on `main` (pushed to `origin/main` up to `2b92618`; Phases 2–4 commits are **local only, not pushed**).  
-> **Current SQLite Schema Version:** `9` (`LATEST_SCHEMA_VERSION = 9` in `src/memory_engine/storage/migrations.py`).  
-> **Latest Verified Test Count:** **`302 passed, 2 skipped, 0 warnings`** (with `filterwarnings = ["error", ...]` enforced in `pyproject.toml`).  
+> **Current HEAD:** see `git log -1` (pushed to `origin/main` up to `2b92618`; Phases 2–4 commits are **local only, not pushed**).  
+> **Current SQLite Schema Version:** `10` (`LATEST_SCHEMA_VERSION = 10` in `src/memory_engine/storage/migrations.py`).  
+> **Latest Verified Test Count:** **`309 passed, 2 skipped, 0 warnings`** (with `filterwarnings = ["error", ...]` enforced in `pyproject.toml`).  
 > **Note:** Earlier roadmap items #1 (`POST /v1/chat`), #3 (`DELETE /v1/memories/{memory_id}`), #8 (API auth & rate limiting), and #10 (`MEMORY_JEV_PROVIDER`) are now **DONE**.
 
 ### Non-Negotiable Invariants (Preserved Across All Phases)
@@ -270,10 +270,15 @@
 - `3a97077` — `src/memory_engine/resilience.py`: thread-safe 3-state `CircuitBreaker` (`closed`/`open`/`half_open`), `CircuitOpenError`, jittered exponential backoff `retry_with_backoff()`, and env validators (`MEMORY_CB_FAILURE_THRESHOLD=5`, `MEMORY_CB_RECOVERY_SECONDS=30`, `MEMORY_MAX_CONCURRENT_REQUESTS=64`, `MEMORY_MAX_CONTEXT_TOKENS=8000`, `MEMORY_EMBEDDING_BATCH_SIZE=64`). Wired into `GeminiChatProvider` and `GroqChatProvider`.
 - `7b4cc1f` — Graceful degradation in `RetrievalEngine`: Qdrant/embedding failure → `retrieval_mode="lexical"`, graph failure → `retrieval_mode="vector_only"`, `max_context_tokens` capped; added `ConcurrencyLimitMiddleware` (`503` + `Retry-After: 1`, `error_code="backpressure"`); additive `retrieval_mode` & `degraded_reasons` fields on `MemoryRetrieveResponse` and `ChatResponse`; `app.state.ready` / `app.state.embedding_status` (optional warmup via `MEMORY_WARM_EMBEDDINGS_ON_STARTUP=false`); structured `error_code` (`circuit_open`, `provider_unavailable`, `provider_not_configured`) on `503`.
 - `deac29e` — Fault-injection test suite (`tests/phase6/test_resilience_and_degradation.py`), relaxed brittle 0.5s wall-clock assertion on `test_1000_invalid_keys` to `1.0s`, documented Phase 4 env vars in `.env.example` and `README.md`.
+- **Phase 4 Completion Pass:**
+  - `491dc9d` — Explicit Qdrant/FalkorDB timeouts (`MEMORY_QDRANT_TIMEOUT_SECONDS=5.0`, `MEMORY_FALKORDB_TIMEOUT_SECONDS=5.0`), `RetrievalEngine` per-stage deadline (`MEMORY_RETRIEVAL_DEADLINE_SECONDS=5.0`, `"timeout:vector"`/`"timeout:graph"` without blocking request thread), `is_transient_error()` classifying only timeouts/network/429/5xx as retryable/breaker-counting, circuit breakers around Qdrant/FalkorDB/Gemini JEV/TypeSafe JEV (with deterministic fallback), and `EmbeddingService.embed_batch()` honoring `MEMORY_EMBEDDING_BATCH_SIZE`.
+  - `008c772` — Pooled long-lived connection in `ApiKeyStore` (`1000` invalid verifies: `0.501s` → **`0.0074s`**, 67× faster; restored `< 0.5s` bound); mapped SQLite locked/busy `OperationalError` to `503` with `Retry-After: 1` and `error_code="db_busy"` (`test_db_busy.py`).
+  - `5462cbe` — Migration v10 (`lease_owner`, `lease_expires_at` on `index_sync_jobs` and `erasure_tombstones`); atomic `claim_unfinished_erasure()` and `claim_pending_index_sync_jobs()`; two-process `spawn` lease contention test (`test_worker_leases.py`).
+  - `58e7a0c` — `GET /ready` endpoint (exempt from auth/rate-limit/concurrency), `MEMORY_WARM_EMBEDDINGS_ON_STARTUP` defaulting to `true` in production, middleware reordered so `413`/`401` reject before acquiring a concurrency slot, `MEMORY_INDEX_SYNC_MAX_QUEUE_DEPTH=10000` returning `503 index_queue_full`, `MEMORY_SHUTDOWN_GRACE_SECONDS=15.0` drain loop, and real `SIGTERM` subprocess test (`test_phase4_completion.py`).
 
 ### Current Environment Blockers (Pending User Action)
-- **Python 3.12 not installed locally** (Homebrew has `python@3.14` = 3.14.8 and `python@3.15`; `Dockerfile` uses `python:3.12-slim`).
-- **Docker Desktop daemon not running** (`unix:///Users/aditya/.docker/run/docker.sock` unavailable), so rebuilding the container with a 3.12-generated `requirements.lock` and running pytest inside Docker are pending.
+- **Docker Desktop:** Running (`29.8.2`).
+- **Python 3.12 local binary:** Not installed via Homebrew (has `python@3.14` and `python@3.15`), so regenerating `requirements.lock` on 3.12 + container test run remain pending `brew install python@3.12` (or running inside a `python:3.12-slim` container).
 
 ### SQLite Schema Migrations Summary (v1 → v9)
 | Version | Name | Key Changes |
@@ -287,6 +292,7 @@
 | v7 | `repair_domain_events_tenant_id` | Backfills mismatched `domain_events.tenant_id` from `memories` |
 | v8 | `durable_erasure_tombstone_status_and_lineage` | `status`, `reason`, `affected_ids_json`, `pending_hashes_json` |
 | v9 | `idempotency_keys_tenant_id_column` | `idempotency_keys.tenant_id` + backfill + index |
+| v10 | `worker_leases_for_sync_and_erasure` | `lease_owner`, `lease_expires_at` on `index_sync_jobs` and `erasure_tombstones` |
 
 ### Remaining Phases (Not Yet Started)
 - **Phase 5:** Observability & Operations (structured JSON logs + `X-Request-ID`, Prometheus `/metrics`, `/ready`, optional OpenTelemetry, SQLite online backup + restore drill, runbooks & alert rules).
