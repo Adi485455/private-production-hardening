@@ -1689,29 +1689,72 @@ def admin_run_retention(
 @app.get("/v1/export", tags=["Privacy & Lifecycle"])
 def export_tenant_data(
     raw_request: Request,
-    include_evidence_bytes: bool = Query(default=True),
+    include_evidence_bytes: bool = Query(default=False),
     memory_service: PersistentMemoryService = Depends(get_memory_service),
     evidence_registry: Any = Depends(get_evidence_registry),
 ) -> JSONResponse:
-    """Export all data owned by the authenticated tenant as a portable JSON archive."""
+    """Export all data owned by the authenticated tenant as a bounded JSON archive."""
     import base64
 
-    tenant_id = getattr(raw_request.state, "tenant_id", "default")
+    from memory_engine.api.middleware import get_rate_limiter
+
+    actor_key_id, tenant_id, _, is_platform = _actor_context(raw_request)
+
+    export_limit = int(os.getenv("MEMORY_EXPORT_RATE_LIMIT_REQUESTS", "5"))
+    export_window = int(os.getenv("MEMORY_RATE_LIMIT_WINDOW_SECONDS", "60"))
+    if export_limit > 0:
+        allowed, retry_after = get_rate_limiter().check(
+            f"export:{tenant_id}",
+            max_requests=export_limit,
+            window_seconds=export_window,
+        )
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Export rate limit exceeded"},
+                headers={"Retry-After": str(retry_after)},
+            )
+
     export_fn = getattr(memory_service.repository, "export_tenant_bundle", None)
     if export_fn is None:
         raise HTTPException(status_code=503, detail="SQLite repository required for tenant export")
 
+    max_export_bytes = int(os.getenv("MEMORY_EXPORT_MAX_BYTES", str(10 * 1024 * 1024)))
     bundle = export_fn(tenant_id)
     bundle["export_version"] = "1.0"
+    total_evidence_bytes = 0
     if include_evidence_bytes:
         obj_store = getattr(evidence_registry, "_object_store", None)
         if obj_store is not None:
             for item in bundle.get("evidence", []):
                 try:
                     raw = obj_store.get(item["content_hash"], tenant_id=tenant_id)
+                    total_evidence_bytes += len(raw)
+                    if total_evidence_bytes > max_export_bytes:
+                        raise HTTPException(
+                            status_code=413,
+                            detail="Export exceeds MEMORY_EXPORT_MAX_BYTES; retry with include_evidence_bytes=false",
+                        )
                     item["content_base64"] = base64.b64encode(raw).decode("ascii")
                 except (KeyError, ValueError):
                     item["content_base64"] = None
+
+    db_path = getattr(memory_service.repository, "database_path", None)
+    if db_path and db_path != ":memory:":
+        from memory_engine.api.keys import ApiKeyStore
+
+        ApiKeyStore(db_path).record_admin_audit(
+            actor_key_id=actor_key_id,
+            actor_tenant_id=tenant_id,
+            actor_role="platform_admin" if is_platform else "tenant_user",
+            action="tenant.export",
+            target_tenant_id=tenant_id,
+            details={
+                "include_evidence_bytes": include_evidence_bytes,
+                "memory_count": len(bundle.get("memories", [])),
+                "evidence_bytes": total_evidence_bytes,
+            },
+        )
 
     return JSONResponse(
         content=bundle,

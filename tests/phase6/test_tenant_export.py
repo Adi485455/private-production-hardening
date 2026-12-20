@@ -68,7 +68,7 @@ def test_export_returns_only_authenticated_tenant_bundle_with_evidence_bytes(tmp
     app.dependency_overrides[get_evidence_registry] = lambda: ev_reg
     try:
         client = TestClient(app)
-        resp_a = client.get("/v1/export", headers={"X-API-Key": key_a})
+        resp_a = client.get("/v1/export?include_evidence_bytes=true", headers={"X-API-Key": key_a})
         assert resp_a.status_code == 200
         assert "attachment" in resp_a.headers.get("content-disposition", "")
         data = resp_a.json()
@@ -82,7 +82,29 @@ def test_export_returns_only_authenticated_tenant_bundle_with_evidence_bytes(tmp
         assert len(data["evidence"]) == 1
         assert base64.b64decode(data["evidence"][0]["content_base64"]) == b"raw evidence A"
         assert "SECRET_TENANT_B" not in resp_a.text
+        # Must NEVER include api_keys, key hashes, salt, or idempotency_keys
+        for forbidden in ("api_keys", "key_hash", "salt", "idempotency_keys"):
+            assert forbidden not in resp_a.text
 
+        # Audit log recorded the export
+        audits = key_store.list_admin_audit_logs()
+        assert any(a["action"] == "tenant.export" and a["target_tenant_id"] == "tenant_a" for a in audits)
+
+        # Oversized export returns 413
+        monkeypatch.setenv("MEMORY_EXPORT_MAX_BYTES", "2")
+        resp_big = client.get("/v1/export?include_evidence_bytes=true", headers={"X-API-Key": key_a})
+        assert resp_big.status_code == 413
+        monkeypatch.delenv("MEMORY_EXPORT_MAX_BYTES", raising=False)
+
+        # Dedicated export rate limit returns 429
+        monkeypatch.setenv("MEMORY_EXPORT_RATE_LIMIT_REQUESTS", "1")
+        get_rate_limiter().reset()
+        assert client.get("/v1/export", headers={"X-API-Key": key_b}).status_code == 200
+        resp_rl = client.get("/v1/export", headers={"X-API-Key": key_b})
+        assert resp_rl.status_code == 429
+        monkeypatch.delenv("MEMORY_EXPORT_RATE_LIMIT_REQUESTS", raising=False)
+
+        get_rate_limiter().reset()
         resp_b = client.get("/v1/export?include_evidence_bytes=false", headers={"X-API-Key": key_b})
         assert resp_b.status_code == 200
         assert resp_b.json()["tenant_id"] == "tenant_b"
