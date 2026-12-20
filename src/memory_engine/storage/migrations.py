@@ -47,6 +47,7 @@ def configured_integrity_check() -> bool:
 def apply_sqlite_pragmas(connection: sqlite3.Connection) -> None:
     """Apply durability and concurrency pragmas to a SQLite connection."""
     connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA secure_delete = ON")
     connection.execute(f"PRAGMA busy_timeout = {configured_busy_timeout_ms()}")
     connection.execute(f"PRAGMA synchronous = {configured_synchronous_mode()}")
 
