@@ -116,8 +116,16 @@ class PersistentMemoryService:
         *,
         expected_version: int,
         evidence: Evidence | None = None,
+        check_queue_depth: bool = False,
     ) -> Memory:
         """Persist a replacement and its prior-memory transition together."""
+        if check_queue_depth and self._sqlite_mode:
+            from memory_engine.resilience import configured_index_sync_max_queue_depth
+
+            pending_fn = getattr(self.repository, "pending_index_sync_count", None)
+            if pending_fn is not None and pending_fn() >= configured_index_sync_max_queue_depth():
+                raise RuntimeError("index_queue_full")
+
         from memory_engine.formation.pii import RegexPIIRedactor, configured_pii_redaction_enabled
 
         if configured_pii_redaction_enabled():
