@@ -1775,6 +1775,14 @@ def admin_run_retention(
         raise HTTPException(status_code=403, detail="tenant_admin cannot run retention for another tenant")
 
     dry_run = bool(payload.get("dry_run", True))
+    if not dry_run:
+        pending_fn = getattr(memory_service.repository, "pending_index_sync_count", None)
+        if pending_fn is not None and pending_fn() >= configured_index_sync_max_queue_depth():
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "Index sync queue full; retry later", "error_code": "index_queue_full"},
+                headers={"Retry-After": "5"},
+            )
     default_policy = configured_retention_policy()
     try:
         policy = RetentionPolicy(

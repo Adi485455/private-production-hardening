@@ -439,6 +439,30 @@ class DreamQueue:
                 raise
         return reaped
 
+    def heartbeat(self, job_id: str, *, attempt: int) -> bool:
+        """Renew the lease timestamp for a still-running Dream job matching attempt."""
+        from dataclasses import replace
+        from datetime import timezone
+
+        now = datetime.now(timezone.utc)
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT record_json FROM dream_jobs WHERE job_id = ? AND status = ? AND attempt = ?",
+                (job_id, DreamJobStatus.RUNNING.value, attempt),
+            ).fetchone()
+            if row is None:
+                connection.commit()
+                return False
+            job = self._deserialize(row["record_json"])
+            updated = replace(job, started_at=now)
+            connection.execute(
+                "UPDATE dream_jobs SET record_json = ? WHERE job_id = ?",
+                (self._serialize(updated), job_id),
+            )
+            connection.commit()
+            return True
+
     def delete_tenant_jobs(self, tenant_id: str) -> int:
         """Delete all Dream jobs and associated results belonging to tenant_id."""
         with self._lock, self._connect() as connection:

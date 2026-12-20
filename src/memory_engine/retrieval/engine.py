@@ -153,9 +153,13 @@ class RetrievalEngine:
                 except CircuitOpenError:
                     degraded_reasons.append("circuit_open:vector")
                 except Exception as exc:
-                    if is_transient_error(exc):
+                    if str(exc) == "executor_saturated":
                         vec_cb.record_failure()
-                    degraded_reasons.append(f"vector_unavailable:{type(exc).__name__}")
+                        degraded_reasons.append("overloaded:vector")
+                    else:
+                        if is_transient_error(exc):
+                            vec_cb.record_failure()
+                        degraded_reasons.append(f"vector_unavailable:{type(exc).__name__}")
                     logger.warning("Vector search degraded to fallback (%s)", type(exc).__name__)
 
         # 2. Graph expansion (bounded timeout + circuit breaker)
@@ -206,9 +210,13 @@ class RetrievalEngine:
                 except CircuitOpenError:
                     degraded_reasons.append("circuit_open:graph")
                 except Exception as exc:
-                    if is_transient_error(exc):
+                    if str(exc) == "executor_saturated":
                         graph_cb.record_failure()
-                    degraded_reasons.append(f"graph_unavailable:{type(exc).__name__}")
+                        degraded_reasons.append("overloaded:graph")
+                    else:
+                        if is_transient_error(exc):
+                            graph_cb.record_failure()
+                        degraded_reasons.append(f"graph_unavailable:{type(exc).__name__}")
                     logger.warning("Graph expansion degraded (%s)", type(exc).__name__)
 
         # 3. Lexical fallback if indexes are unavailable or disabled

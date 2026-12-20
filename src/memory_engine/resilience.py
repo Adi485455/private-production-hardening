@@ -200,21 +200,54 @@ def configured_dream_max_candidates() -> int:
 
 
 def is_transient_error(exc: BaseException) -> bool:
-    """Classify only transient failures (timeouts, network, 429, 5xx) as retryable."""
+    """Classify only transient failures (timeouts, network, 429, 5xx) as retryable.
+
+    Prefers explicit HTTP/RPC status codes when available (e.g. google-genai
+    APIError.code, qdrant-client UnexpectedResponse.status_code) before falling
+    back to exception types or messages.
+    """
     if isinstance(exc, (TimeoutError, ConnectionError, OSError)):
         return True
-    cls_name = type(exc).__name__.lower()
-    if any(tok in cls_name for tok in ("timeout", "connecterror", "networkerror", "connectionerror", "servererror", "serviceunavailable", "ratelimit", "toomanyrequests")):
-        return True
-    status_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    status_code = getattr(exc, "status_code", None)
+    if status_code is None:
+        status_code = getattr(exc, "code", None)
     if isinstance(status_code, int):
         if status_code == 429 or 500 <= status_code < 600:
             return True
         if 400 <= status_code < 500:
             return False
+    cls_name = type(exc).__name__.lower()
+    if any(tok in cls_name for tok in ("timeout", "connecterror", "networkerror", "connectionerror", "ratelimit", "toomanyrequests")):
+        return True
     msg = str(exc).lower()
     if any(tok in msg for tok in ("timeout", "timed out", "connection reset", "temporarily unavailable", "503", "502", "504", "429", "rate limit")):
         return True
     if any(tok in msg for tok in ("400", "401", "403", "404", "422", "invalid api key", "bad request")):
         return False
     return False
+
+
+def retry_sqlite_locked(
+    fn: Callable[[], T],
+    *,
+    max_attempts: int = 4,
+    base_delay_seconds: float = 0.05,
+    max_delay_seconds: float = 0.5,
+) -> T:
+    """Retry a worker SQLite operation when encountering 'database is locked'/'busy'."""
+    import sqlite3
+
+    last_exc: sqlite3.OperationalError | None = None
+    for attempt in range(max_attempts):
+        try:
+            return fn()
+        except sqlite3.OperationalError as exc:
+            msg = str(exc).lower()
+            if "locked" not in msg and "busy" not in msg:
+                raise
+            last_exc = exc
+            if attempt + 1 < max_attempts:
+                delay = min(max_delay_seconds, base_delay_seconds * (2 ** attempt))
+                time.sleep(delay + random.uniform(0.0, delay * 0.5))
+    assert last_exc is not None
+    raise last_exc
