@@ -988,9 +988,17 @@ def reconcile_indexes(
 
 @app.post("/v1/dreams/run", tags=["Dream Engine"])
 def run_dream(
+    memory_service: PersistentMemoryService = Depends(get_memory_service),
     orchestrator: DreamOrchestrator | None = Depends(get_dream_orchestrator),
 ) -> dict[str, Any]:
     """Run one Dream pass and persist safe shared-entity relationships."""
+    pending_fn = getattr(memory_service.repository, "pending_index_sync_count", None)
+    if pending_fn is not None and pending_fn() >= configured_index_sync_max_queue_depth():
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Index sync queue full; retry later", "error_code": "index_queue_full"},
+            headers={"Retry-After": "5"},
+        )
     if orchestrator is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -1290,6 +1298,13 @@ def trigger_dream(
     orchestrator: DreamOrchestrator | None = Depends(get_dream_orchestrator),
 ) -> DreamTriggerResponse:
     """Trigger an async-capable Dream consolidation pass (with optional duplicate auto-merge)."""
+    pending_fn = getattr(memory_service.repository, "pending_index_sync_count", None)
+    if pending_fn is not None and pending_fn() >= configured_index_sync_max_queue_depth():
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Index sync queue full; retry later", "error_code": "index_queue_full"},
+            headers={"Retry-After": "5"},
+        )
     tenant_id = getattr(raw_request.state, "tenant_id", "default")
     req = request or DreamTriggerRequest()
     active_orch = orchestrator

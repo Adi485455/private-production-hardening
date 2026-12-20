@@ -45,8 +45,10 @@ class DreamWorker:
         self._thread = None
 
     def run_once(self) -> bool:
-        """Claim and process one job, returning whether one was available."""
-        return self.orchestrator.run_next() is not None
+        """Claim and process one job, retrying transient SQLite locks with backoff."""
+        from memory_engine.resilience import retry_sqlite_locked
+
+        return retry_sqlite_locked(self.orchestrator.run_next) is not None
 
     def _run(self) -> None:
         while not self._stop_event.is_set():

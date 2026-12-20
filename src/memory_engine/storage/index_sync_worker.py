@@ -50,8 +50,10 @@ class IndexSyncWorker:
         self._thread = None
 
     def run_once(self) -> int:
-        """Process eligible jobs and return the number attempted."""
-        result = self.synchronizer.process_pending()
+        """Process eligible jobs, retrying transient SQLite locks with backoff."""
+        from memory_engine.resilience import retry_sqlite_locked
+
+        result = retry_sqlite_locked(self.synchronizer.process_pending)
         return result.total
 
     def _run(self) -> None:

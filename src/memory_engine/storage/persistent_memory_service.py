@@ -533,9 +533,13 @@ class PersistentMemoryService:
         if not self._sqlite_mode:
             return 0
         worker_owner = owner_id or f"{socket.gethostname()}:{os.getpid()}"
+        from memory_engine.resilience import retry_sqlite_locked
+
         completed = 0
         while True:
-            job = self.repository.claim_unfinished_erasure(worker_owner, lease_seconds=lease_seconds)
+            job = retry_sqlite_locked(
+                lambda: self.repository.claim_unfinished_erasure(worker_owner, lease_seconds=lease_seconds)
+            )
             if job is None:
                 break
             if job["scope_type"] == "memory":
@@ -552,10 +556,10 @@ class PersistentMemoryService:
                     dream_queue=dream_queue,
                 )
             if ok:
-                self.repository.mark_erasure_completed(job["tombstone_id"])
+                retry_sqlite_locked(lambda: self.repository.mark_erasure_completed(job["tombstone_id"]))
                 completed += 1
         if completed:
-            self.repository.checkpoint_wal_truncate()
+            retry_sqlite_locked(self.repository.checkpoint_wal_truncate)
         return completed
 
     def _transition(
