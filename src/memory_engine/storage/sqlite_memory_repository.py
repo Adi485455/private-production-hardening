@@ -1423,6 +1423,10 @@ class SQLiteMemoryRepository:
                     "DELETE FROM api_keys WHERE tenant_id = ?",
                     (tenant_id,),
                 ).rowcount
+                idem_deleted = connection.execute(
+                    "DELETE FROM idempotency_keys WHERE principal_id LIKE ?",
+                    (f"tenant:{tenant_id}:%",),
+                ).rowcount
 
                 counts = {
                     "memories": memories_deleted,
@@ -1433,6 +1437,7 @@ class SQLiteMemoryRepository:
                     "evidence_records": evidence_deleted,
                     "tenant_daily_usage": usage_deleted,
                     "api_keys": keys_deleted,
+                    "idempotency_keys": idem_deleted,
                 }
                 tombstone_id = f"ts_{uuid4().hex}"
                 connection.execute(
