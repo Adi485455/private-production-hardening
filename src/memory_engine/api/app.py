@@ -1671,3 +1671,39 @@ def admin_run_retention(
             details={"dry_run": dry_run, "applied_count": report.applied_count},
         )
     return report.to_dict()
+
+
+@app.get("/v1/export", tags=["Privacy & Lifecycle"])
+def export_tenant_data(
+    raw_request: Request,
+    include_evidence_bytes: bool = Query(default=True),
+    memory_service: PersistentMemoryService = Depends(get_memory_service),
+    evidence_registry: Any = Depends(get_evidence_registry),
+) -> JSONResponse:
+    """Export all data owned by the authenticated tenant as a portable JSON archive."""
+    import base64
+
+    tenant_id = getattr(raw_request.state, "tenant_id", "default")
+    export_fn = getattr(memory_service.repository, "export_tenant_bundle", None)
+    if export_fn is None:
+        raise HTTPException(status_code=503, detail="SQLite repository required for tenant export")
+
+    bundle = export_fn(tenant_id)
+    bundle["export_version"] = "1.0"
+    if include_evidence_bytes:
+        obj_store = getattr(evidence_registry, "_object_store", None)
+        if obj_store is not None:
+            for item in bundle.get("evidence", []):
+                try:
+                    raw = obj_store.get(item["content_hash"], tenant_id=tenant_id)
+                    item["content_base64"] = base64.b64encode(raw).decode("ascii")
+                except (KeyError, ValueError):
+                    item["content_base64"] = None
+
+    return JSONResponse(
+        content=bundle,
+        headers={
+            "Content-Disposition": f'attachment; filename="memory-export-{tenant_id}.json"',
+            "Cache-Control": "no-store",
+        },
+    )

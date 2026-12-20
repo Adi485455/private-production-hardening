@@ -416,8 +416,8 @@ class SQLiteMemoryRepository:
                         str(superseded.memory_id),
                     ),
                 )
-                self._insert_event(connection, creation_event)
-                self._insert_event(connection, transition_event)
+                self._insert_event(connection, creation_event, tenant_id=memory.tenant_id)
+                self._insert_event(connection, transition_event, tenant_id=superseded.tenant_id)
                 self._enqueue_index_sync(connection, memory)
                 self._enqueue_index_sync(connection, superseded)
                 connection.commit()
@@ -523,7 +523,7 @@ class SQLiteMemoryRepository:
                     ),
                 )
 
-                self._insert_event(connection, event)
+                self._insert_event(connection, event, tenant_id=memory.tenant_id)
                 self._enqueue_index_sync(connection, memory)
                 connection.commit()
 
@@ -634,7 +634,7 @@ class SQLiteMemoryRepository:
                     ),
                 )
 
-                self._insert_event(connection, event)
+                self._insert_event(connection, event, tenant_id=memory.tenant_id)
                 self._enqueue_index_sync(connection, memory)
                 connection.commit()
 
@@ -1507,3 +1507,79 @@ class SQLiteMemoryRepository:
             }
             for row in rows
         )
+
+    def export_tenant_bundle(self, tenant_id: str) -> dict[str, object]:
+        """Return all canonical records owned by tenant_id for portable export."""
+        with self._lock, self._connect() as connection:
+            mem_rows = connection.execute(
+                "SELECT memory_id, record_json FROM memories WHERE tenant_id = ? ORDER BY memory_id",
+                (tenant_id,),
+            ).fetchall()
+            memories = []
+            ev_ids: set[str] = set()
+            for r in mem_rows:
+                data = json.loads(r["record_json"])
+                data["memory_id"] = r["memory_id"]
+                memories.append(data)
+                ev_ids.update(data.get("evidence_ids", []))
+
+            ent_rows = connection.execute(
+                "SELECT record_json FROM entities WHERE tenant_id = ? ORDER BY name",
+                (tenant_id,),
+            ).fetchall()
+            entities = [json.loads(r["record_json"]) for r in ent_rows]
+
+            ev_event_rows = connection.execute(
+                "SELECT record_json FROM domain_events WHERE tenant_id = ? ORDER BY rowid",
+                (tenant_id,),
+            ).fetchall()
+            events = [json.loads(r["record_json"]) for r in ev_event_rows]
+
+            rel_rows = connection.execute(
+                "SELECT * FROM dream_relationships WHERE tenant_id = ? ORDER BY relationship_id",
+                (tenant_id,),
+            ).fetchall()
+            relationships = [
+                {
+                    "relationship_id": r["relationship_id"],
+                    "source_memory_id": r["source_memory_id"],
+                    "target_memory_id": r["target_memory_id"],
+                    "relation_type": r["relation_type"],
+                    "confidence": r["confidence"],
+                    "status": r["status"],
+                    "reason": r["reason"],
+                    "evidence_ids": json.loads(r["evidence_ids_json"]),
+                    "created_at": r["created_at"],
+                    "updated_at": r["updated_at"],
+                }
+                for r in rel_rows
+            ]
+
+            evidence = []
+            for eid in sorted(ev_ids):
+                er = connection.execute(
+                    "SELECT evidence_id, source, content_hash, observed_at, source_uri, source_span, metadata_json FROM evidence_records WHERE evidence_id = ?",
+                    (eid,),
+                ).fetchone()
+                if er is not None:
+                    evidence.append(
+                        {
+                            "evidence_id": er["evidence_id"],
+                            "source": er["source"],
+                            "content_hash": er["content_hash"],
+                            "observed_at": er["observed_at"],
+                            "source_uri": er["source_uri"],
+                            "source_span": er["source_span"],
+                            "metadata": json.loads(er["metadata_json"]),
+                        }
+                    )
+
+        return {
+            "tenant_id": tenant_id,
+            "exported_at": datetime.now(timezone.utc).isoformat(),
+            "memories": memories,
+            "entities": entities,
+            "domain_events": events,
+            "dream_relationships": relationships,
+            "evidence": evidence,
+        }
