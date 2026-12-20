@@ -80,6 +80,11 @@ from memory_engine.storage.migrations import (
 )
 from memory_engine.storage.vector_index import VectorIndex
 from memory_engine.dreaming import DreamJob, DreamOrchestrator, DreamWorker
+from memory_engine.dreaming.retention import (
+    RetentionPolicy,
+    configured_retention_policy,
+    run_retention_pass,
+)
 
 
 @asynccontextmanager
@@ -92,6 +97,7 @@ async def lifespan(app: FastAPI):
     configured_synchronous_mode()
     configured_busy_timeout_ms()
     configured_idempotency_ttl_seconds()
+    configured_retention_policy()
     data_dir = Path(os.environ.get("MEMORY_DATA_DIR", ".memory_data")).resolve()
     validate_production_secrets(str(data_dir / "memories.sqlite3"))
     worker = None
@@ -1621,3 +1627,47 @@ def admin_list_erasures(
         raise HTTPException(status_code=503, detail="SQLite repository required")
     items = fn(tenant_id=tenant_id)
     return {"items": items, "count": len(items)}
+
+
+@app.post("/v1/admin/retention/run", tags=["Privacy & Lifecycle"])
+def admin_run_retention(
+    payload: dict[str, Any],
+    raw_request: Request,
+    memory_service: PersistentMemoryService = Depends(get_memory_service),
+) -> dict[str, Any]:
+    """Run per-tenant retention policy (dry_run=true by default; archives eligible memories)."""
+    actor_key_id, actor_tenant, _, is_platform = _actor_context(raw_request)
+    target_tenant = str(payload.get("tenant_id", actor_tenant)).strip() or actor_tenant
+    if not is_platform and target_tenant != actor_tenant:
+        raise HTTPException(status_code=403, detail="tenant_admin cannot run retention for another tenant")
+
+    dry_run = bool(payload.get("dry_run", True))
+    default_policy = configured_retention_policy()
+    try:
+        policy = RetentionPolicy(
+            max_age_days=int(payload.get("max_age_days", default_policy.max_age_days)),
+            min_importance=float(payload.get("min_importance", default_policy.min_importance)),
+            evidence_ttl_days=int(payload.get("evidence_ttl_days", default_policy.evidence_ttl_days)),
+        )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    report = run_retention_pass(
+        memory_service,
+        policy,
+        tenant_id=target_tenant,
+        dry_run=dry_run,
+    )
+    db_path = getattr(memory_service.repository, "database_path", None)
+    if db_path and db_path != ":memory:":
+        from memory_engine.api.keys import ApiKeyStore
+
+        ApiKeyStore(db_path).record_admin_audit(
+            actor_key_id=actor_key_id,
+            actor_tenant_id=actor_tenant,
+            actor_role="platform_admin" if is_platform else "tenant_admin",
+            action="retention.run",
+            target_tenant_id=target_tenant,
+            details={"dry_run": dry_run, "applied_count": report.applied_count},
+        )
+    return report.to_dict()
