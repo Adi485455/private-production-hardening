@@ -43,6 +43,8 @@ from memory_engine.resilience import (
     configured_embedding_batch_size,
     configured_max_concurrent_requests,
     configured_max_context_tokens,
+    configured_index_sync_max_queue_depth,
+    configured_shutdown_grace_seconds,
 )
 from memory_engine.api.orchestrator import MemoryOrchestrator
 from memory_engine.api.schemas import (
@@ -114,9 +116,14 @@ async def lifespan(app: FastAPI):
     configured_max_concurrent_requests()
     configured_max_context_tokens()
     configured_embedding_batch_size()
+    configured_index_sync_max_queue_depth()
+    grace_seconds = configured_shutdown_grace_seconds()
     app.state.ready = False
+    app.state.shutting_down = False
+    app.state.in_flight = 0
     app.state.embedding_status = "not_warmed"
-    if os.getenv("MEMORY_WARM_EMBEDDINGS_ON_STARTUP", "false").strip().lower() in {"1", "true", "yes", "on"}:
+    warm_default = "true" if configured_memory_env() == "production" else "false"
+    if os.getenv("MEMORY_WARM_EMBEDDINGS_ON_STARTUP", warm_default).strip().lower() in {"1", "true", "yes", "on"}:
         try:
             from memory_engine.storage.embeddings import get_embedding_service
 
@@ -163,7 +170,13 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        import time as _time
+
         app.state.ready = False
+        app.state.shutting_down = True
+        drain_deadline = _time.monotonic() + grace_seconds
+        while getattr(app.state, "in_flight", 0) > 0 and _time.monotonic() < drain_deadline:
+            _time.sleep(0.05)
         if dream_worker is not None:
             dream_worker.stop()
         if worker is not None:
@@ -194,8 +207,8 @@ app.add_middleware(
     allow_headers=["Content-Type", "X-API-Key", "Idempotency-Key", "X-Request-ID"],
 )
 app.add_middleware(IdempotencyMiddleware)
-app.add_middleware(AuthAndRateLimitMiddleware)
 app.add_middleware(ConcurrencyLimitMiddleware)
+app.add_middleware(AuthAndRateLimitMiddleware)
 app.add_middleware(SecurityHeadersAndHardeningMiddleware)
 
 
@@ -328,6 +341,24 @@ def health_check() -> dict[str, str]:
     }
 
 
+@app.get("/ready", tags=["Health"])
+def readiness_check(raw_request: Request) -> JSONResponse:
+    """Report whether the service is warmed and ready to accept traffic."""
+    is_ready = bool(getattr(raw_request.app.state, "ready", False)) and not bool(
+        getattr(raw_request.app.state, "shutting_down", False)
+    )
+    emb_status = getattr(raw_request.app.state, "embedding_status", "unknown")
+    if is_ready:
+        return JSONResponse(
+            status_code=200,
+            content={"status": "ready", "embedding_status": emb_status},
+        )
+    return JSONResponse(
+        status_code=503,
+        content={"status": "not_ready", "error_code": "not_ready", "embedding_status": emb_status},
+    )
+
+
 # ---------------------------------------------------------------------
 # Create a canonical memory
 # ---------------------------------------------------------------------
@@ -350,6 +381,13 @@ def create_memory(
     from memory_engine.formation.pii import RegexPIIRedactor
 
     tenant_id = getattr(raw_request.state, "tenant_id", "default")
+    pending_fn = getattr(memory_service.repository, "pending_index_sync_count", None)
+    if pending_fn is not None and pending_fn() >= configured_index_sync_max_queue_depth():
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Index sync queue full; retry later", "error_code": "index_queue_full"},
+            headers={"Retry-After": "5"},
+        )
     content_to_store = request.content.strip()
     if configured_pii_redaction_enabled():
         content_to_store = RegexPIIRedactor().redact(content_to_store)

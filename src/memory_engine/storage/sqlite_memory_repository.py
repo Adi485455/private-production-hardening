@@ -914,6 +914,14 @@ class SQLiteMemoryRepository:
             ).fetchone()
         return int(row[0]) if row else 0
 
+    def pending_index_sync_count(self) -> int:
+        """Return count of pending index sync jobs."""
+        with self._lock, self._connect() as connection:
+            row = connection.execute(
+                "SELECT COUNT(*) FROM index_sync_jobs WHERE status = 'pending'"
+            ).fetchone()
+        return int(row[0]) if row else 0
+
     def list_retryable_index_sync_jobs(self) -> tuple[dict, ...]:
         """Return outstanding jobs whose bounded retry delay has elapsed."""
         now = datetime.now().astimezone()

@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 
 
-PUBLIC_PATHS = frozenset({"/", "/health"})
+PUBLIC_PATHS = frozenset({"/", "/health", "/ready"})
 
 
 @runtime_checkable
@@ -467,6 +467,12 @@ class ConcurrencyLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         if request.url.path in PUBLIC_PATHS:
             return await call_next(request)
+        if getattr(request.app.state, "shutting_down", False):
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "Server is shutting down", "error_code": "shutting_down"},
+                headers={"Retry-After": "5"},
+            )
         from memory_engine.resilience import configured_max_concurrent_requests
 
         limit = self._explicit_max if self._explicit_max is not None else configured_max_concurrent_requests()
@@ -478,8 +484,10 @@ class ConcurrencyLimitMiddleware(BaseHTTPMiddleware):
                     headers={"Retry-After": "1"},
                 )
             self._active += 1
+            request.app.state.in_flight = self._active
         try:
             return await call_next(request)
         finally:
             with self._lock:
                 self._active -= 1
+                request.app.state.in_flight = self._active
