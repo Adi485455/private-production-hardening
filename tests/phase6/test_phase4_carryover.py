@@ -30,8 +30,8 @@ from memory_engine.storage.sqlite_memory_repository import SQLiteMemoryRepositor
 
 def test_executor_saturation_returns_overloaded_and_counts_as_breaker_failure(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("MEMORY_CB_FAILURE_THRESHOLD", "1")
+    retrieval_mod.reset_retrieval_breakers()
     cb = retrieval_mod.get_retrieval_breaker("vector")
-    cb.reset()
 
     repo = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
     ev = EvidenceRegistry(tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo)

@@ -52,6 +52,11 @@ def get_retrieval_breaker(stage: str) -> CircuitBreaker:
     return cb
 
 
+def reset_retrieval_breakers() -> None:
+    """Clear cached retrieval circuit breakers (useful between tests or reloads)."""
+    _STAGE_BREAKERS.clear()
+
+
 @dataclass(frozen=True, slots=True)
 class RankedMemoryResult:
     """One retrieved and ranked memory with provenance metadata."""
