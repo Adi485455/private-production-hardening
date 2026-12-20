@@ -184,7 +184,7 @@
 >
 > **Current HEAD:** see `git log -1` (pushed to `origin/main` up to `2b92618`; Phases 2–4 commits are **local only, not pushed**).  
 > **Current SQLite Schema Version:** `10` (`LATEST_SCHEMA_VERSION = 10` in `src/memory_engine/storage/migrations.py`).  
-> **Latest Verified Test Count:** **`328 passed, 2 skipped, 0 warnings`** (locally on Python 3.14.8 with `filterwarnings = ["error", ...]`; container build/test blocked by Docker Desktop → `files.pythonhosted.org` timeout).  
+> **Latest Verified Test Count:** **`331 passed, 2 skipped, 0 warnings`** (locally on Python 3.14.8 with `filterwarnings = ["error", ...]`; container build/test blocked by Docker Desktop → `files.pythonhosted.org` timeout).  
 > **Note:** Earlier roadmap items #1 (`POST /v1/chat`), #3 (`DELETE /v1/memories/{memory_id}`), #8 (API auth & rate limiting), and #10 (`MEMORY_JEV_PROVIDER`) are now **DONE**.
 
 ### Non-Negotiable Invariants (Preserved Across All Phases)
@@ -309,6 +309,7 @@
 - `27f08ff` — `src/memory_engine/api/observability.py`: `JsonLogFormatter` (redacted structured JSON), `RequestObservabilityMiddleware` (`X-Request-ID` propagation, request metrics/logs without content/secrets), pure-Python bounded-label Prometheus `/metrics` (`http_requests_total`, `http_request_duration_seconds`, `rate_limit_rejections_total`, `index_sync_pending_jobs`, `index_sync_dead_letter_jobs`, `erasure_jobs_in_progress`), gated by `MEMORY_METRICS_TOKEN` or `platform_admin`; canary leak test (`test_observability.py`).
 - `38744ed` — Online SQLite backup CLI (`src/memory_engine/api/backup_cli.py`, `sqlite3.backup()` + ObjectStore copy + SHA-256 `manifest.json`) & `scripts/restore_drill.py` (`integrity_check`, `replay-erasures`, fails if any erased ID reappears; `test_backup_and_restore_drill.py`).
 - `39af786` — Prometheus alert rules (`monitoring/alerts.yml`), scrape config (`monitoring/prometheus.yml`), Grafana starter dashboard (`monitoring/grafana-dashboard.json`), extended `compose.yaml` (Prometheus + Grafana), and 8 runbooks in `docs/runbooks/` (`index-drift`, `stuck-dream-jobs`, `dead-letter-queue`, `restore-from-backup`, `key-rotation`, `schema-migration`, `provider-outage`, `stuck-erasure`).
+- `3f3a2e4` — Phase 5 gap pass: `sanitize_request_id()` (`^[A-Za-z0-9._-]{1,64}$`), fixed anonymous bypass on `/metrics` when `MEMORY_METRICS_TOKEN` is set, wired `db_busy_total`, `quota_rejections_total`, `circuit_breaker_state_changes_total`, added `RetrievalModeDegraded` & `HighJevFallbackRate` alerts, alert/dashboard metric-integrity & zero-UUID test, and append-only hash-chained `TombstoneLog` (`src/memory_engine/storage/tombstone_log.py`) recorded in backup `manifest.json` (`test_phase5_gap_pass.py`).
 
 ### Remaining Phases (Not Yet Started)
 - **Phase 6:** Performance & Scale (SLOs, load/soak tests, profiling, Dream pairwise candidate bounding, embedding LRU cache, scale-out path).
