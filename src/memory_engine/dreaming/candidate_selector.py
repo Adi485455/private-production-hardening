@@ -48,6 +48,7 @@ class DreamCandidateSelector:
             )
         )
 
-        return tuple(
-            eligible[: self.config.max_memories_per_job]
-        )
+        from memory_engine.resilience import configured_dream_max_candidates
+
+        limit = min(self.config.max_memories_per_job, configured_dream_max_candidates())
+        return tuple(eligible[:limit])

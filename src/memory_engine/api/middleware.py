@@ -7,6 +7,7 @@ import hmac
 import json
 import math
 import os
+import sqlite3
 import time
 from collections import defaultdict, deque
 from datetime import datetime, timezone
@@ -271,7 +272,16 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
             rate_key_id = f"env:{hashlib.sha256(api_key.encode('utf-8')).hexdigest()[:16]}" if api_key else "env"
 
             if matched_tenant is None and key_store is not None and api_key:
-                principal = key_store.verify_key(api_key)
+                try:
+                    principal = key_store.verify_key(api_key)
+                except sqlite3.OperationalError as exc:
+                    if "locked" in str(exc).lower() or "busy" in str(exc).lower():
+                        return JSONResponse(
+                            status_code=503,
+                            content={"detail": "Database busy; please retry", "error_code": "db_busy"},
+                            headers={"Retry-After": "1"},
+                        )
+                    raise
                 if principal is not None:
                     matched_tenant = principal.tenant_id
                     scopes = principal.scopes
@@ -331,7 +341,19 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
 
         max_per_day = int(os.getenv("MEMORY_TENANT_MAX_REQUESTS_PER_DAY", "0"))
         if max_per_day > 0 and repo is not None and hasattr(repo, "check_and_increment_daily_quota"):
-            if not repo.check_and_increment_daily_quota(request.state.tenant_id, max_per_day=max_per_day):
+            try:
+                within_quota = repo.check_and_increment_daily_quota(
+                    request.state.tenant_id, max_per_day=max_per_day
+                )
+            except sqlite3.OperationalError as exc:
+                if "locked" in str(exc).lower() or "busy" in str(exc).lower():
+                    return JSONResponse(
+                        status_code=503,
+                        content={"detail": "Database busy; please retry", "error_code": "db_busy"},
+                        headers={"Retry-After": "1"},
+                    )
+                raise
+            if not within_quota:
                 return JSONResponse(
                     status_code=429,
                     content={"detail": "Tenant daily request quota exceeded"},
@@ -394,15 +416,24 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
         principal = self._principal_id(request)
         ttl_seconds = configured_idempotency_ttl_seconds()
 
-        claim = claim_fn(
-            principal,
-            key,
-            request.method,
-            path,
-            request_hash=req_hash,
-            ttl_seconds=ttl_seconds,
-            tenant_id=getattr(request.state, "tenant_id", "default"),
-        )
+        try:
+            claim = claim_fn(
+                principal,
+                key,
+                request.method,
+                path,
+                request_hash=req_hash,
+                ttl_seconds=ttl_seconds,
+                tenant_id=getattr(request.state, "tenant_id", "default"),
+            )
+        except sqlite3.OperationalError as exc:
+            if "locked" in str(exc).lower() or "busy" in str(exc).lower():
+                return JSONResponse(
+                    status_code=503,
+                    content={"detail": "Database busy; please retry", "error_code": "db_busy"},
+                    headers={"Retry-After": "1"},
+                )
+            raise
         state = claim["state"]
         if state == "in_progress":
             return JSONResponse(

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import inspect
 import logging
+import threading
 import time
 from typing import Any
 
@@ -26,6 +27,21 @@ from memory_engine.resilience import (
 logger = logging.getLogger(__name__)
 
 _STAGE_BREAKERS: dict[str, CircuitBreaker] = {}
+_RETRIEVAL_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="retrieval-io")
+_RETRIEVAL_QUEUE_SEM = threading.BoundedSemaphore(16)
+
+
+def _submit_bounded(fn, *args, timeout: float, **kwargs):
+    """Run fn on the single bounded shared executor without spawning threads."""
+    if not _RETRIEVAL_QUEUE_SEM.acquire(blocking=False):
+        raise RuntimeError("executor_saturated")
+    fut = _RETRIEVAL_EXECUTOR.submit(fn, *args, **kwargs)
+
+    def _release(_f) -> None:
+        _RETRIEVAL_QUEUE_SEM.release()
+
+    fut.add_done_callback(_release)
+    return fut.result(timeout=timeout)
 
 
 def get_retrieval_breaker(stage: str) -> CircuitBreaker:
@@ -122,12 +138,7 @@ class RetrievalEngine:
                     }
                     if "tenant_id" in inspect.signature(self.vector_index.search).parameters:
                         vec_kwargs["tenant_id"] = tenant_id
-                    ex = ThreadPoolExecutor(max_workers=1)
-                    try:
-                        fut = ex.submit(self.vector_index.search, query, **vec_kwargs)
-                        seeds = fut.result(timeout=stage_timeout)
-                    finally:
-                        ex.shutdown(wait=False, cancel_futures=True)
+                    seeds = _submit_bounded(self.vector_index.search, query, timeout=stage_timeout, **vec_kwargs)
                     vec_cb.record_success()
                     vector_ok = True
                     for idx, row in enumerate(seeds, start=1):
@@ -185,12 +196,7 @@ class RetrievalEngine:
 
                 try:
                     graph_cb.before_call()
-                    ex = ThreadPoolExecutor(max_workers=1)
-                    try:
-                        fut = ex.submit(_run_graph)
-                        graph_ranks = fut.result(timeout=stage_timeout)
-                    finally:
-                        ex.shutdown(wait=False, cancel_futures=True)
+                    graph_ranks = _submit_bounded(_run_graph, timeout=stage_timeout)
                     graph_cb.record_success()
                     graph_ok = True
                 except FuturesTimeoutError:

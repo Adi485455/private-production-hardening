@@ -203,6 +203,9 @@ def is_transient_error(exc: BaseException) -> bool:
     """Classify only transient failures (timeouts, network, 429, 5xx) as retryable."""
     if isinstance(exc, (TimeoutError, ConnectionError, OSError)):
         return True
+    cls_name = type(exc).__name__.lower()
+    if any(tok in cls_name for tok in ("timeout", "connecterror", "networkerror", "connectionerror", "servererror", "serviceunavailable", "ratelimit", "toomanyrequests")):
+        return True
     status_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
     if isinstance(status_code, int):
         if status_code == 429 or 500 <= status_code < 600:
