@@ -139,3 +139,58 @@ def test_retention_dry_run_and_apply_preserves_history(tmp_path: Path, monkeypat
     assert repo.get(low_mem.memory_id).status == MemoryStatus.ARCHIVED
     assert repo.get(keep_mem.memory_id).status == MemoryStatus.ACTIVE
     assert repo.get(other_mem.memory_id).status == MemoryStatus.ACTIVE
+
+
+def test_retention_hard_delete_uses_erasure_path_and_retrieval_handles_missing_evidence(tmp_path: Path) -> None:
+    from memory_engine.retrieval import RetrievalEngine
+    from memory_engine.storage.evidence_registry import EvidenceRegistry
+    from memory_engine.storage.object_store import ObjectStore
+
+    db_path = tmp_path / "memories.sqlite3"
+    repo = SQLiteMemoryRepository(db_path)
+    obj = ObjectStore(tmp_path / "objects")
+    ev_reg = EvidenceRegistry(tmp_path / "evidence", obj, sqlite_repository=repo)
+    svc = PersistentMemoryService(repo)
+    now = datetime.now(timezone.utc)
+
+    # Create an already-archived memory older than hard_delete_after_days
+    old_archived = svc.create(
+        Memory(
+            memory_id=MemoryId.new(),
+            content="Expired archived record",
+            memory_type=MemoryType.EPISODIC,
+            evidence_ids=(EvidenceId.new(),),
+            created_at=now - timedelta(days=120),
+            updated_at=now - timedelta(days=100),
+            learned_at=now - timedelta(days=120),
+            status=MemoryStatus.ARCHIVED,
+            scope="user",
+            tenant_id="tenant_r",
+        )
+    )
+    # Create active memory pointing to missing evidence ID
+    missing_ev_mem = svc.create(
+        Memory(
+            memory_id=MemoryId.new(),
+            content="Active memory about python testing",
+            memory_type=MemoryType.SEMANTIC,
+            evidence_ids=(EvidenceId.new(),),
+            scope="user",
+            tenant_id="tenant_r",
+        )
+    )
+
+    policy = RetentionPolicy(hard_delete_after_days=90)
+    report = run_retention_pass(svc, policy, tenant_id="tenant_r", dry_run=False, now=now, object_store=obj)
+    assert report.hard_deleted_count == 1
+    assert repo.list_memories(tenant_id="tenant_r") == (missing_ev_mem,)
+    tombstones = repo.list_erasure_tombstones(tenant_id="tenant_r")
+    assert len(tombstones) == 1
+    assert tombstones[0]["reason"] == "retention"
+    assert tombstones[0]["target_id"] == str(old_archived.memory_id)
+
+    # Retrieval must handle missing evidence gracefully (no crash)
+    engine = RetrievalEngine(memory_service=svc, evidence_registry=ev_reg)
+    retrieved = engine.retrieve("python testing", scope="user", tenant_id="tenant_r")
+    assert len(retrieved.items) == 1
+    assert retrieved.items[0].memory.memory_id == missing_ev_mem.memory_id
