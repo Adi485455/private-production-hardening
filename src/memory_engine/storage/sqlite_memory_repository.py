@@ -1062,10 +1062,13 @@ class SQLiteMemoryRepository:
         *,
         request_hash: str,
         ttl_seconds: int,
+        tenant_id: str | None = None,
     ) -> dict[str, Any]:
         """Atomically claim an idempotency key or return its current state."""
         from datetime import timedelta
+        from memory_engine.storage.migrations import _extract_tenant_from_principal
 
+        resolved_tenant = tenant_id if tenant_id is not None else _extract_tenant_from_principal(principal_id)
         now = datetime.now(timezone.utc)
         now_iso = now.isoformat()
         expires_iso = (now + timedelta(seconds=ttl_seconds)).isoformat()
@@ -1101,14 +1104,15 @@ class SQLiteMemoryRepository:
                 connection.execute(
                     """
                     INSERT INTO idempotency_keys(
-                        principal_id, idempotency_key, method, path,
+                        principal_id, tenant_id, idempotency_key, method, path,
                         request_hash, status, status_code, response_json,
                         created_at, expires_at
                     )
-                    VALUES (?, ?, ?, ?, ?, 'in_progress', 0, '', ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, 'in_progress', 0, '', ?, ?)
                     """,
                     (
                         principal_id,
+                        resolved_tenant,
                         idempotency_key,
                         method,
                         path,
@@ -1451,8 +1455,8 @@ class SQLiteMemoryRepository:
                     (tenant_id,),
                 ).rowcount
                 idem_deleted = connection.execute(
-                    "DELETE FROM idempotency_keys WHERE principal_id LIKE ?",
-                    (f"tenant:{tenant_id}:%",),
+                    "DELETE FROM idempotency_keys WHERE tenant_id = ?",
+                    (tenant_id,),
                 ).rowcount
 
                 counts = {

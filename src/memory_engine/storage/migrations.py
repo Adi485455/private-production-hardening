@@ -6,13 +6,25 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sqlite3
 from datetime import datetime, timezone
 from uuid import uuid4
 
 logger = logging.getLogger(__name__)
 
-LATEST_SCHEMA_VERSION = 8
+LATEST_SCHEMA_VERSION = 9
+
+TENANT_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+
+
+def validate_tenant_id(tenant_id: str) -> str:
+    """Restrict tenant_id to ^[A-Za-z0-9._-]{1,128}$ (excluding '.' and '..')."""
+    if not TENANT_ID_RE.match(tenant_id) or tenant_id in {".", ".."}:
+        raise ValueError(
+            f"Invalid tenant_id {tenant_id!r}. Must match ^[A-Za-z0-9._-]{{1,128}}$."
+        )
+    return tenant_id
 
 
 def normalize_content_hash(content: str) -> str:
@@ -113,6 +125,10 @@ def run_migrations(connection: sqlite3.Connection, *, check_integrity: bool = Fa
     if current_version < 8:
         _apply_v8(connection)
         _record_migration(connection, 8, "durable_erasure_tombstone_status_and_lineage")
+
+    if current_version < 9:
+        _apply_v9(connection)
+        _record_migration(connection, 9, "idempotency_keys_tenant_id_column")
 
     return LATEST_SCHEMA_VERSION
 
@@ -490,5 +506,39 @@ def _apply_v8(connection: sqlite3.Connection) -> None:
         connection.execute("ALTER TABLE erasure_tombstones ADD COLUMN pending_hashes_json TEXT NOT NULL DEFAULT '[]'")
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_erasure_tombstones_status ON erasure_tombstones(status)"
+    )
+    connection.commit()
+
+
+def _extract_tenant_from_principal(principal_id: str) -> str:
+    """Best-effort tenant_id extraction from legacy idempotency principal_id values."""
+    if not principal_id.startswith("tenant:"):
+        return "default"
+    rest = principal_id[len("tenant:"):]
+    if rest.endswith(":anonymous"):
+        return rest[: -len(":anonymous")] or "default"
+    if ":key:" in rest:
+        return rest.rsplit(":key:", 1)[0] or "default"
+    return rest or "default"
+
+
+def _apply_v9(connection: sqlite3.Connection) -> None:
+    """Add tenant_id column to idempotency_keys and backfill from principal_id."""
+    cols = _column_names(connection, "idempotency_keys")
+    if "tenant_id" not in cols:
+        connection.execute(
+            "ALTER TABLE idempotency_keys ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'default'"
+        )
+    rows = connection.execute(
+        "SELECT rowid, principal_id FROM idempotency_keys"
+    ).fetchall()
+    for row in rows:
+        extracted = _extract_tenant_from_principal(str(row[1]))
+        connection.execute(
+            "UPDATE idempotency_keys SET tenant_id = ? WHERE rowid = ?",
+            (extracted, row[0]),
+        )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_idempotency_tenant ON idempotency_keys(tenant_id)"
     )
     connection.commit()

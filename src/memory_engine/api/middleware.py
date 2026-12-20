@@ -401,6 +401,7 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
             path,
             request_hash=req_hash,
             ttl_seconds=ttl_seconds,
+            tenant_id=getattr(request.state, "tenant_id", "default"),
         )
         state = claim["state"]
         if state == "in_progress":
