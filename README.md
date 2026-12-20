@@ -172,6 +172,12 @@ docker compose up --build
 | `MEMORY_RETENTION_MIN_IMPORTANCE` | `0.0` | Default retention minimum importance threshold (`0.0` = disabled) |
 | `MEMORY_RETENTION_EVIDENCE_TTL_DAYS` | `0` | Default evidence TTL in days for retention reports (`0` = disabled) |
 | `MEMORY_PII_REDACTION_ENABLED` | `false` | Enable ingestion-time `RegexPIIRedactor` hook in `MemoryOrchestrator` |
+| `MEMORY_CB_FAILURE_THRESHOLD` | `5` | Consecutive failures before an outbound circuit breaker opens |
+| `MEMORY_CB_RECOVERY_SECONDS` | `30` | Cooldown before an open circuit breaker enters `half_open` |
+| `MEMORY_MAX_CONCURRENT_REQUESTS` | `64` | Max concurrent in-flight non-public requests (`503` + `Retry-After`) |
+| `MEMORY_MAX_CONTEXT_TOKENS` | `8000` | Hard cap on retrieval/chat context token budget |
+| `MEMORY_EMBEDDING_BATCH_SIZE` | `64` | Bounded embedding batch size |
+| `MEMORY_WARM_EMBEDDINGS_ON_STARTUP` | `false` | Load and warm embedding model before `app.state.ready` flips true |
 
 ---
 
