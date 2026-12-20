@@ -1558,3 +1558,66 @@ def admin_list_audit_logs(
         raise HTTPException(status_code=503, detail="SQLite repository required")
     items = ApiKeyStore(db_path).list_admin_audit_logs()
     return {"items": items, "count": len(items)}
+
+
+@app.delete("/v1/admin/memories/{memory_id}/erase", tags=["Privacy & Lifecycle"])
+def admin_erase_memory(
+    memory_id: str,
+    raw_request: Request,
+    tenant_id: str = Query(..., min_length=1, max_length=128),
+    memory_service: PersistentMemoryService = Depends(get_memory_service),
+    evidence_registry: Any = Depends(get_evidence_registry),
+) -> dict[str, Any]:
+    """Audited hard-erasure of a single memory across all stores (platform_admin only)."""
+    actor_key_id, actor_tenant, _, _ = _actor_context(raw_request)
+    try:
+        mid = MemoryId(value=memory_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid memory_id") from exc
+    object_store = getattr(evidence_registry, "_object_store", None)
+    try:
+        result = memory_service.erase_memory(
+            mid,
+            tenant_id=tenant_id,
+            actor_key_id=actor_key_id,
+            actor_tenant_id=actor_tenant,
+            object_store=object_store,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Memory not found") from exc
+    return {"erased": True, "memory_id": memory_id, "tenant_id": tenant_id, **result}
+
+
+@app.delete("/v1/admin/tenants/{tenant_id}", tags=["Privacy & Lifecycle"])
+def admin_erase_tenant(
+    tenant_id: str,
+    raw_request: Request,
+    memory_service: PersistentMemoryService = Depends(get_memory_service),
+    evidence_registry: Any = Depends(get_evidence_registry),
+    dream_orchestrator: DreamOrchestrator | None = Depends(get_dream_orchestrator),
+) -> dict[str, Any]:
+    """Audited hard-erasure of an entire tenant across all stores (platform_admin only)."""
+    actor_key_id, actor_tenant, _, _ = _actor_context(raw_request)
+    object_store = getattr(evidence_registry, "_object_store", None)
+    dream_queue = getattr(dream_orchestrator, "queue", None) if dream_orchestrator is not None else None
+    result = memory_service.erase_tenant(
+        tenant_id,
+        actor_key_id=actor_key_id,
+        actor_tenant_id=actor_tenant,
+        object_store=object_store,
+        dream_queue=dream_queue,
+    )
+    return {"erased": True, "tenant_id": tenant_id, **result}
+
+
+@app.get("/v1/admin/erasures", tags=["Privacy & Lifecycle"])
+def admin_list_erasures(
+    tenant_id: str | None = Query(default=None),
+    memory_service: PersistentMemoryService = Depends(get_memory_service),
+) -> dict[str, Any]:
+    """Return minimal non-content erasure tombstones (platform_admin only)."""
+    fn = getattr(memory_service.repository, "list_erasure_tombstones", None)
+    if fn is None:
+        raise HTTPException(status_code=503, detail="SQLite repository required")
+    items = fn(tenant_id=tenant_id)
+    return {"items": items, "count": len(items)}

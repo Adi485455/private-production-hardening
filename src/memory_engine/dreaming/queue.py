@@ -427,3 +427,27 @@ class DreamQueue:
                 connection.rollback()
                 raise
         return reaped
+
+    def delete_tenant_jobs(self, tenant_id: str) -> int:
+        """Delete all Dream jobs and associated results belonging to tenant_id."""
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                rows = connection.execute("SELECT job_id, record_json FROM dream_jobs").fetchall()
+                target_ids = [
+                    row["job_id"]
+                    for row in rows
+                    if json.loads(row["record_json"]).get("tenant_id", "default") == tenant_id
+                ]
+                has_results = connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='dream_results'"
+                ).fetchone() is not None
+                for job_id in target_ids:
+                    if has_results:
+                        connection.execute("DELETE FROM dream_results WHERE job_id = ?", (job_id,))
+                    connection.execute("DELETE FROM dream_jobs WHERE job_id = ?", (job_id,))
+                connection.commit()
+                return len(target_ids)
+            except Exception:
+                connection.rollback()
+                raise

@@ -286,6 +286,28 @@ class GraphIndex:
             related_ids.update(row[0] for row in shared.result_set)
         return [{"memory_id": memory_id} for memory_id in sorted(related_ids)[:limit]]
 
+    def delete_memory(self, memory_id: str, *, tenant_id: str | None = None) -> None:
+        """Remove a memory node and its incident edges from FalkorDB."""
+        if tenant_id is not None:
+            self.graph.query(
+                "MATCH (m:Memory {memory_id: $memory_id, tenant_id: $tenant_id}) DETACH DELETE m",
+                {"memory_id": memory_id, "tenant_id": tenant_id},
+            )
+        else:
+            self.graph.query(
+                "MATCH (m:Memory {memory_id: $memory_id}) DETACH DELETE m",
+                {"memory_id": memory_id},
+            )
+
+    def delete_tenant(self, tenant_id: str) -> None:
+        """Remove all nodes and edges owned by tenant_id from FalkorDB."""
+        if not _SAFE_SCOPE_RE.match(tenant_id):
+            raise ValueError("Invalid tenant_id")
+        self.graph.query(
+            "MATCH (n) WHERE n.tenant_id = $tenant_id DETACH DELETE n",
+            {"tenant_id": tenant_id},
+        )
+
     def close(self) -> None:
         """Close the underlying graph connection when supported."""
         database = getattr(self.graph, "connection", None)

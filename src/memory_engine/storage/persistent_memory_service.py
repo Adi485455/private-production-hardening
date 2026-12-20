@@ -334,6 +334,87 @@ class PersistentMemoryService:
             operation="archive",
         )
 
+    def erase_memory(
+        self,
+        memory_id: MemoryId,
+        *,
+        tenant_id: str,
+        actor_key_id: str = "system",
+        actor_tenant_id: str = "default",
+        object_store=None,
+    ) -> dict:
+        """Audited hard-erasure of one memory across SQLite, ObjectStore, Qdrant, and Graph."""
+        if not self._sqlite_mode:
+            raise RuntimeError("Hard erasure requires SQLiteMemoryRepository")
+        with self._lock:
+            result = self.repository.erase_memory(
+                str(memory_id),
+                tenant_id=tenant_id,
+                actor_key_id=actor_key_id,
+                actor_tenant_id=actor_tenant_id,
+            )
+            self.manager._memories.pop(memory_id, None)
+
+        if object_store is not None:
+            blobs_deleted = 0
+            for content_hash in result.pop("unreferenced_hashes", []):
+                if object_store.delete_object(content_hash, tenant_id=tenant_id):
+                    blobs_deleted += 1
+            result["counts"]["evidence_objects"] = blobs_deleted
+        else:
+            result.pop("unreferenced_hashes", None)
+
+        if self.index_synchronizer is not None:
+            vec = getattr(self.index_synchronizer, "vector_index", None)
+            if vec is not None and hasattr(vec, "delete"):
+                vec.delete(str(memory_id))
+            graph = getattr(self.index_synchronizer, "graph_index", None)
+            if graph is not None and hasattr(graph, "delete_memory"):
+                graph.delete_memory(str(memory_id), tenant_id=tenant_id)
+        return result
+
+    def erase_tenant(
+        self,
+        tenant_id: str,
+        *,
+        actor_key_id: str = "system",
+        actor_tenant_id: str = "default",
+        object_store=None,
+        dream_queue=None,
+    ) -> dict:
+        """Audited hard-erasure of all data for tenant_id across every store."""
+        if not self._sqlite_mode:
+            raise RuntimeError("Hard erasure requires SQLiteMemoryRepository")
+        with self._lock:
+            result = self.repository.erase_tenant(
+                tenant_id,
+                actor_key_id=actor_key_id,
+                actor_tenant_id=actor_tenant_id,
+            )
+            removed_ids = result.pop("memory_ids", [])
+            for mid in removed_ids:
+                self.manager._memories.pop(MemoryId(value=mid), None)
+
+        if object_store is not None:
+            result["counts"]["evidence_objects"] = object_store.delete_tenant(tenant_id)
+
+        if self.index_synchronizer is not None:
+            vec = getattr(self.index_synchronizer, "vector_index", None)
+            if vec is not None:
+                if hasattr(vec, "delete_tenant"):
+                    vec.delete_tenant(tenant_id)
+                else:
+                    for mid in removed_ids:
+                        vec.delete(mid)
+            graph = getattr(self.index_synchronizer, "graph_index", None)
+            if graph is not None and hasattr(graph, "delete_tenant"):
+                graph.delete_tenant(tenant_id)
+
+        if dream_queue is not None and hasattr(dream_queue, "delete_tenant_jobs"):
+            result["counts"]["dream_jobs"] = dream_queue.delete_tenant_jobs(tenant_id)
+
+        return result
+
     def _transition(
         self,
         memory_id: MemoryId,

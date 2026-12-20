@@ -177,3 +177,21 @@ class ObjectStore:
             except FileNotFoundError:
                 continue
         return deleted
+
+    def delete_object(self, content_hash: str, *, tenant_id: str = "default") -> bool:
+        """Delete a single object blob for tenant_id. Returns True if removed."""
+        path = self._path_for(content_hash, tenant_id=tenant_id)
+        if not path.is_file():
+            return False
+        path.unlink(missing_ok=True)
+        return True
+
+    def delete_tenant(self, tenant_id: str) -> int:
+        """Remove all stored evidence blobs for tenant_id and return deleted file count."""
+        tenant = self._validate_tenant_id(tenant_id)
+        tenant_dir = self.root / tenant
+        if not tenant_dir.exists():
+            return 0
+        count = sum(1 for p in tenant_dir.rglob("*") if p.is_file())
+        shutil.rmtree(tenant_dir, ignore_errors=True)
+        return count

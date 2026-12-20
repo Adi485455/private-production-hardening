@@ -183,3 +183,44 @@ class EmbeddedGraphIndex:
                             break
 
         return [{"memory_id": mid} for mid in related]
+
+    def delete_memory(self, memory_id: str, *, tenant_id: str | None = None) -> None:
+        """Remove a memory node and all incident edges."""
+        with self._lock:
+            mem = self._memories.get(memory_id)
+            if mem is None:
+                return
+            if tenant_id is not None and mem.get("tenant_id", "default") != tenant_id:
+                return
+            del self._memories[memory_id]
+            self._mentions = {(mid, eid) for (mid, eid) in self._mentions if mid != memory_id}
+            self._memory_relations = {
+                rid: rel
+                for rid, rel in self._memory_relations.items()
+                if rel["first_id"] != memory_id and rel["second_id"] != memory_id
+            }
+
+    def delete_tenant(self, tenant_id: str) -> None:
+        """Remove all memories, entities, and edges owned by tenant_id."""
+        with self._lock:
+            removed_mids = {
+                mid for mid, m in self._memories.items()
+                if m.get("tenant_id", "default") == tenant_id
+            }
+            for mid in removed_mids:
+                del self._memories[mid]
+            removed_eids = {
+                ekey for ekey, e in self._entities.items()
+                if e.get("tenant_id", "default") == tenant_id
+            }
+            for ekey in removed_eids:
+                del self._entities[ekey]
+            self._mentions = {
+                (mid, ekey) for (mid, ekey) in self._mentions
+                if mid not in removed_mids and ekey not in removed_eids
+            }
+            self._memory_relations = {
+                rid: rel
+                for rid, rel in self._memory_relations.items()
+                if rel["first_id"] not in removed_mids and rel["second_id"] not in removed_mids
+            }

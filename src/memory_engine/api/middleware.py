@@ -144,7 +144,13 @@ def _resolve_env_api_key(provided: str, configured: dict[str, str]) -> str | Non
 
 
 def _required_scopes(method: str, path: str) -> frozenset[str]:
-    if path.startswith("/v1/indexes") or path == "/v1/admin/audit":
+    if (
+        path.startswith("/v1/indexes")
+        or path == "/v1/admin/audit"
+        or path.startswith("/v1/admin/memories/")
+        or path.startswith("/v1/admin/tenants/")
+        or path == "/v1/admin/erasures"
+    ):
         return frozenset({"platform_admin", "admin"})
     if path.startswith("/v1/admin"):
         return frozenset({"tenant_admin", "platform_admin", "admin"})

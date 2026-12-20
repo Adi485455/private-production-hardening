@@ -1218,3 +1218,292 @@ class SQLiteMemoryRepository:
             except Exception:
                 connection.rollback()
                 raise
+
+    def erase_memory(
+        self,
+        memory_id: str,
+        *,
+        tenant_id: str,
+        actor_key_id: str = "system",
+        actor_tenant_id: str = "default",
+    ) -> dict[str, object]:
+        """Hard-erase one memory and unreferenced evidence, recording a minimal tombstone."""
+        from uuid import uuid4
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = connection.execute(
+                    "SELECT record_json FROM memories WHERE memory_id = ? AND tenant_id = ?",
+                    (memory_id, tenant_id),
+                ).fetchone()
+                if row is None:
+                    raise KeyError(f"Memory not found: {memory_id}")
+                mem_data = json.loads(row["record_json"])
+                evidence_ids = set(mem_data.get("evidence_ids", []))
+
+                rels_deleted = connection.execute(
+                    "DELETE FROM dream_relationships WHERE source_memory_id = ? OR target_memory_id = ?",
+                    (memory_id, memory_id),
+                ).rowcount
+                events_deleted = connection.execute(
+                    "DELETE FROM domain_events WHERE memory_id = ? AND tenant_id = ?",
+                    (memory_id, tenant_id),
+                ).rowcount
+                sync_deleted = connection.execute(
+                    "DELETE FROM index_sync_jobs WHERE memory_id = ?",
+                    (memory_id,),
+                ).rowcount
+                connection.execute(
+                    "DELETE FROM memories WHERE memory_id = ? AND tenant_id = ?",
+                    (memory_id, tenant_id),
+                )
+
+                # Determine which evidence IDs are still referenced by remaining memories of this tenant
+                remaining_rows = connection.execute(
+                    "SELECT record_json FROM memories WHERE tenant_id = ?",
+                    (tenant_id,),
+                ).fetchall()
+                still_ref_ev: set[str] = set()
+                for rem in remaining_rows:
+                    still_ref_ev.update(json.loads(rem["record_json"]).get("evidence_ids", []))
+
+                ev_to_delete = evidence_ids - still_ref_ev
+                candidate_hashes: set[str] = set()
+                evidence_deleted = 0
+                for eid in ev_to_delete:
+                    ev_row = connection.execute(
+                        "SELECT content_hash FROM evidence_records WHERE evidence_id = ?",
+                        (eid,),
+                    ).fetchone()
+                    if ev_row is not None:
+                        candidate_hashes.add(ev_row["content_hash"])
+                        connection.execute("DELETE FROM evidence_records WHERE evidence_id = ?", (eid,))
+                        evidence_deleted += 1
+
+                # Only delete blobs whose content_hash is no longer referenced by any memory in this tenant
+                remaining_hashes: set[str] = set()
+                for eid in still_ref_ev:
+                    ev_row = connection.execute(
+                        "SELECT content_hash FROM evidence_records WHERE evidence_id = ?",
+                        (eid,),
+                    ).fetchone()
+                    if ev_row is not None:
+                        remaining_hashes.add(ev_row["content_hash"])
+                unreferenced_hashes = sorted(candidate_hashes - remaining_hashes)
+
+                counts = {
+                    "memories": 1,
+                    "domain_events": events_deleted,
+                    "dream_relationships": rels_deleted,
+                    "index_sync_jobs": sync_deleted,
+                    "evidence_records": evidence_deleted,
+                }
+                tombstone_id = f"ts_{uuid4().hex}"
+                connection.execute(
+                    """
+                    INSERT INTO erasure_tombstones(
+                        tombstone_id, scope_type, target_id, target_tenant_id,
+                        actor_key_id, actor_tenant_id, erased_at, counts_json
+                    )
+                    VALUES (?, 'memory', ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        tombstone_id,
+                        memory_id,
+                        tenant_id,
+                        actor_key_id,
+                        actor_tenant_id,
+                        now_iso,
+                        json.dumps(counts, sort_keys=True),
+                    ),
+                )
+                connection.execute(
+                    """
+                    INSERT INTO admin_audit_log(
+                        audit_id, actor_key_id, actor_tenant_id, actor_role,
+                        action, target_tenant_id, target_resource_id, occurred_at, details_json
+                    )
+                    VALUES (?, ?, ?, 'platform_admin', 'memory.erase', ?, ?, ?, ?)
+                    """,
+                    (
+                        f"aud_{uuid4().hex}",
+                        actor_key_id,
+                        actor_tenant_id,
+                        tenant_id,
+                        memory_id,
+                        now_iso,
+                        json.dumps({"tombstone_id": tombstone_id, "counts": counts}, sort_keys=True),
+                    ),
+                )
+                connection.commit()
+                return {
+                    "tombstone_id": tombstone_id,
+                    "erased_at": now_iso,
+                    "counts": counts,
+                    "unreferenced_hashes": unreferenced_hashes,
+                }
+            except Exception:
+                connection.rollback()
+                raise
+
+    def erase_tenant(
+        self,
+        tenant_id: str,
+        *,
+        actor_key_id: str = "system",
+        actor_tenant_id: str = "default",
+    ) -> dict[str, object]:
+        """Hard-erase all canonical data for tenant_id and record a minimal tombstone."""
+        from uuid import uuid4
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                mem_rows = connection.execute(
+                    "SELECT memory_id, record_json FROM memories WHERE tenant_id = ?",
+                    (tenant_id,),
+                ).fetchall()
+                memory_ids = [r["memory_id"] for r in mem_rows]
+                tenant_ev_ids: set[str] = set()
+                for r in mem_rows:
+                    tenant_ev_ids.update(json.loads(r["record_json"]).get("evidence_ids", []))
+
+                other_rows = connection.execute(
+                    "SELECT record_json FROM memories WHERE tenant_id != ?",
+                    (tenant_id,),
+                ).fetchall()
+                other_ev_ids: set[str] = set()
+                for r in other_rows:
+                    other_ev_ids.update(json.loads(r["record_json"]).get("evidence_ids", []))
+
+                rels_deleted = 0
+                sync_deleted = 0
+                for mid in memory_ids:
+                    rels_deleted += connection.execute(
+                        "DELETE FROM dream_relationships WHERE source_memory_id = ? OR target_memory_id = ?",
+                        (mid, mid),
+                    ).rowcount
+                    sync_deleted += connection.execute(
+                        "DELETE FROM index_sync_jobs WHERE memory_id = ?",
+                        (mid,),
+                    ).rowcount
+
+                rels_deleted += connection.execute(
+                    "DELETE FROM dream_relationships WHERE tenant_id = ?",
+                    (tenant_id,),
+                ).rowcount
+                events_deleted = connection.execute(
+                    "DELETE FROM domain_events WHERE tenant_id = ?",
+                    (tenant_id,),
+                ).rowcount
+
+                evidence_deleted = 0
+                for eid in tenant_ev_ids - other_ev_ids:
+                    evidence_deleted += connection.execute(
+                        "DELETE FROM evidence_records WHERE evidence_id = ?",
+                        (eid,),
+                    ).rowcount
+
+                memories_deleted = connection.execute(
+                    "DELETE FROM memories WHERE tenant_id = ?",
+                    (tenant_id,),
+                ).rowcount
+                entities_deleted = connection.execute(
+                    "DELETE FROM entities WHERE tenant_id = ?",
+                    (tenant_id,),
+                ).rowcount
+                usage_deleted = connection.execute(
+                    "DELETE FROM tenant_daily_usage WHERE tenant_id = ?",
+                    (tenant_id,),
+                ).rowcount
+                keys_deleted = connection.execute(
+                    "DELETE FROM api_keys WHERE tenant_id = ?",
+                    (tenant_id,),
+                ).rowcount
+
+                counts = {
+                    "memories": memories_deleted,
+                    "entities": entities_deleted,
+                    "domain_events": events_deleted,
+                    "dream_relationships": rels_deleted,
+                    "index_sync_jobs": sync_deleted,
+                    "evidence_records": evidence_deleted,
+                    "tenant_daily_usage": usage_deleted,
+                    "api_keys": keys_deleted,
+                }
+                tombstone_id = f"ts_{uuid4().hex}"
+                connection.execute(
+                    """
+                    INSERT INTO erasure_tombstones(
+                        tombstone_id, scope_type, target_id, target_tenant_id,
+                        actor_key_id, actor_tenant_id, erased_at, counts_json
+                    )
+                    VALUES (?, 'tenant', ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        tombstone_id,
+                        tenant_id,
+                        tenant_id,
+                        actor_key_id,
+                        actor_tenant_id,
+                        now_iso,
+                        json.dumps(counts, sort_keys=True),
+                    ),
+                )
+                connection.execute(
+                    """
+                    INSERT INTO admin_audit_log(
+                        audit_id, actor_key_id, actor_tenant_id, actor_role,
+                        action, target_tenant_id, target_resource_id, occurred_at, details_json
+                    )
+                    VALUES (?, ?, ?, 'platform_admin', 'tenant.erase', ?, ?, ?, ?)
+                    """,
+                    (
+                        f"aud_{uuid4().hex}",
+                        actor_key_id,
+                        actor_tenant_id,
+                        tenant_id,
+                        tenant_id,
+                        now_iso,
+                        json.dumps({"tombstone_id": tombstone_id, "counts": counts}, sort_keys=True),
+                    ),
+                )
+                connection.commit()
+                return {
+                    "tombstone_id": tombstone_id,
+                    "erased_at": now_iso,
+                    "counts": counts,
+                    "memory_ids": memory_ids,
+                }
+            except Exception:
+                connection.rollback()
+                raise
+
+    def list_erasure_tombstones(self, *, tenant_id: str | None = None) -> tuple[dict[str, object], ...]:
+        """Return minimal non-content erasure tombstone records."""
+        with self._lock, self._connect() as connection:
+            if tenant_id is None:
+                rows = connection.execute(
+                    "SELECT * FROM erasure_tombstones ORDER BY erased_at DESC"
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT * FROM erasure_tombstones WHERE target_tenant_id = ? ORDER BY erased_at DESC",
+                    (tenant_id,),
+                ).fetchall()
+        return tuple(
+            {
+                "tombstone_id": row["tombstone_id"],
+                "scope_type": row["scope_type"],
+                "target_id": row["target_id"],
+                "target_tenant_id": row["target_tenant_id"],
+                "actor_key_id": row["actor_key_id"],
+                "actor_tenant_id": row["actor_tenant_id"],
+                "erased_at": row["erased_at"],
+                "counts": json.loads(row["counts_json"]),
+            }
+            for row in rows
+        )

@@ -12,7 +12,7 @@ from uuid import uuid4
 
 logger = logging.getLogger(__name__)
 
-LATEST_SCHEMA_VERSION = 5
+LATEST_SCHEMA_VERSION = 6
 
 
 def normalize_content_hash(content: str) -> str:
@@ -100,6 +100,10 @@ def run_migrations(connection: sqlite3.Connection, *, check_integrity: bool = Fa
     if current_version < 5:
         _apply_v5(connection)
         _record_migration(connection, 5, "admin_audit_log")
+
+    if current_version < 6:
+        _apply_v6(connection)
+        _record_migration(connection, 6, "erasure_tombstones")
 
     return LATEST_SCHEMA_VERSION
 
@@ -420,5 +424,27 @@ def _apply_v5(connection: sqlite3.Connection) -> None:
     )
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_admin_audit_time ON admin_audit_log(occurred_at)"
+    )
+    connection.commit()
+
+
+def _apply_v6(connection: sqlite3.Connection) -> None:
+    """Add minimal non-content erasure_tombstones table for audited hard erasure."""
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS erasure_tombstones (
+            tombstone_id TEXT PRIMARY KEY,
+            scope_type TEXT NOT NULL,
+            target_id TEXT NOT NULL,
+            target_tenant_id TEXT NOT NULL,
+            actor_key_id TEXT NOT NULL,
+            actor_tenant_id TEXT NOT NULL,
+            erased_at TEXT NOT NULL,
+            counts_json TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_erasure_tombstones_tenant ON erasure_tombstones(target_tenant_id, erased_at)"
     )
     connection.commit()

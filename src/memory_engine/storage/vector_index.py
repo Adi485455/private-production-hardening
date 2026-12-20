@@ -116,6 +116,23 @@ class VectorIndex:
             wait=True,
         )
 
+    def delete_tenant(self, tenant_id: str) -> None:
+        """Remove all vector points belonging to tenant_id."""
+        self.client.delete(
+            collection_name=self.collection_name,
+            points_selector=models.FilterSelector(
+                filter=models.Filter(
+                    must=[
+                        models.FieldCondition(
+                            key="tenant_id",
+                            match=models.MatchValue(value=tenant_id),
+                        )
+                    ]
+                )
+            ),
+            wait=True,
+        )
+
     def search(
         self,
         query: str,
