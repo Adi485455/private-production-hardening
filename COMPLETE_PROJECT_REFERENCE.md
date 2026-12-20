@@ -184,7 +184,7 @@
 >
 > **Current HEAD:** see `git log -1` (pushed to `origin/main` up to `2b92618`; Phases 2–4 commits are **local only, not pushed**).  
 > **Current SQLite Schema Version:** `10` (`LATEST_SCHEMA_VERSION = 10` in `src/memory_engine/storage/migrations.py`).  
-> **Latest Verified Test Count:** **`316 passed, 2 skipped, 0 warnings`** (with `filterwarnings = ["error", ...]` enforced in `pyproject.toml`).  
+> **Latest Verified Test Count:** **`320 passed, 2 skipped, 0 warnings`** (locally on Python 3.14.8 with `filterwarnings = ["error", ...]`; `python:3.12-slim` Docker pip download hit `ReadTimeoutError` on `files.pythonhosted.org`).  
 > **Note:** Earlier roadmap items #1 (`POST /v1/chat`), #3 (`DELETE /v1/memories/{memory_id}`), #8 (API auth & rate limiting), and #10 (`MEMORY_JEV_PROVIDER`) are now **DONE**.
 
 ### Non-Negotiable Invariants (Preserved Across All Phases)
@@ -276,10 +276,15 @@
   - `5462cbe` — Migration v10 (`lease_owner`, `lease_expires_at` on `index_sync_jobs` and `erasure_tombstones`); atomic `claim_unfinished_erasure()` and `claim_pending_index_sync_jobs()`; two-process `spawn` lease contention test (`test_worker_leases.py`).
   - `58e7a0c` — `GET /ready` endpoint (exempt from auth/rate-limit/concurrency), `MEMORY_WARM_EMBEDDINGS_ON_STARTUP` defaulting to `true` in production, middleware reordered so `413`/`401` reject before acquiring a concurrency slot, `MEMORY_INDEX_SYNC_MAX_QUEUE_DEPTH=10000` returning `503 index_queue_full`, `MEMORY_SHUTDOWN_GRACE_SECONDS=15.0` drain loop, and real `SIGTERM` subprocess test (`test_phase4_completion.py`).
   - `c0cf85c` — Final Phase 4 verification pass: `compose.yaml` `stop_grace_period: 25s`, `Dockerfile` `--timeout-graceful-shutdown 15`, single bounded shared `_RETRIEVAL_EXECUTOR` (`max_workers=8`, `BoundedSemaphore(16)`), middleware-level `db_busy` → `503` in `AuthAndRateLimitMiddleware` & `IdempotencyMiddleware`, `MEMORY_DREAM_MAX_CANDIDATES` enforced in `DreamCandidateSelector` (tested with 5,000 memories), `index_queue_full` enforced on `PATCH`, real TCP blackhole timeout tests for `QdrantClient` & `FalkorDB`, 32-thread auth concurrency + immediate revocation test, and real `httpx`/`redis` SDK exception classification tests (`test_phase4_final_verification.py`).
+  - `8b3c1af`, `08b7b46` — Carry-over pass: `overloaded:<stage>` executor saturation behavior, `DreamQueue.heartbeat()` lease renewal + stale completion rejection, status-code-first `is_transient_error()` verified with real `google-genai` (`ServerError`, `ClientError` 429/400/403) and `qdrant-client` (`UnexpectedResponse` 503/500/429/404/400), `retry_sqlite_locked()` helper, `index_queue_full` on live retention runs, `reset_retrieval_breakers()` eliminating test-order dependence (`test_phase4_carryover.py`).
+  - **Auth HTTP Latency (measured via `TestClient`, 1 & 32 concurrent clients):**
+    - `unknown_key_id`: 1-client p50 `1.05ms` / p95 `1.26ms`; 32-client p50 `35.15ms` / p95 `46.41ms`.
+    - `known_id_wrong_secret`: 1-client p50 `1.09ms` / p95 `1.28ms`; 32-client p50 `36.86ms` / p95 `51.51ms`.
+    - `malformed_key`: 1-client p50 `1.02ms` / p95 `1.27ms`; 32-client p50 `34.67ms` / p95 `45.98ms`.
 
 ### Current Environment Blockers (Pending User Action)
 - **Docker Desktop:** Running (`29.8.2`), `python:3.12-slim` image pulled (`Python 3.12.16`).
-- **Python 3.12 lockfile + container pytest run:** Ready to run inside `python:3.12-slim` when requested (local Homebrew still has `python@3.14` and `python@3.15`).
+- **Python 3.12 container pip install:** Hit `ReadTimeoutError` downloading large wheels from `files.pythonhosted.org`; consider switching Docker build to CPU-only PyTorch wheel index (`--index-url https://download.pytorch.org/whl/cpu`) so image builds stay fast and small.
 
 ### SQLite Schema Migrations Summary (v1 → v9)
 | Version | Name | Key Changes |
