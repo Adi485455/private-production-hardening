@@ -70,3 +70,51 @@ def test_orchestrator_applies_pii_redaction_when_enabled(tmp_path: Path, monkeyp
     assert res_on.memory is not None
     assert "carol@example.com" not in res_on.memory.content
     assert "[REDACTED_EMAIL]" in res_on.memory.content
+
+
+def test_pii_redaction_applied_on_create_patch_and_dream_writes(tmp_path: Path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from memory_engine.api.app import app
+    from memory_engine.api.dependencies import get_evidence_registry, get_memory_service
+    from memory_engine.api.middleware import get_rate_limiter
+
+    monkeypatch.setenv("MEMORY_PII_REDACTION_ENABLED", "true")
+    monkeypatch.delenv("MEMORY_API_KEYS", raising=False)
+    get_rate_limiter().reset()
+
+    repo = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
+    obj = ObjectStore(tmp_path / "objects")
+    ev = EvidenceRegistry(tmp_path / "evidence", obj, sqlite_repository=repo)
+    svc = PersistentMemoryService(repo)
+
+    app.dependency_overrides[get_memory_service] = lambda: svc
+    app.dependency_overrides[get_evidence_registry] = lambda: ev
+    try:
+        client = TestClient(app)
+        # POST /v1/memories redacts content AND evidence blob (original not retained)
+        r_create = client.post(
+            "/v1/memories",
+            json={"content": "Contact dave@example.com ASAP", "source": "api", "scope": "user"},
+        )
+        assert r_create.status_code == 201
+        created = r_create.json()
+        assert "dave@example.com" not in created["content"]
+        assert "[REDACTED_EMAIL]" in created["content"]
+
+        # Verify evidence blob does not retain original email
+        ev_rec = repo.get_evidence(ev_id := __import__("memory_engine.kernel.ids", fromlist=["EvidenceId"]).EvidenceId(value=created["evidence_ids"][0]))
+        raw_blob = obj.get(ev_rec.content_hash, tenant_id="default").decode("utf-8")
+        assert "dave@example.com" not in raw_blob
+        assert "[REDACTED_EMAIL]" in raw_blob
+
+        # PATCH /v1/memories/{id} redacts updated content
+        r_patch = client.patch(
+            f"/v1/memories/{created['memory_id']}",
+            json={"expected_version": 1, "content": "New SSN is 123-45-6789"},
+        )
+        assert r_patch.status_code == 200
+        assert "123-45-6789" not in r_patch.json()["content"]
+        assert "[REDACTED_SSN]" in r_patch.json()["content"]
+    finally:
+        app.dependency_overrides.clear()

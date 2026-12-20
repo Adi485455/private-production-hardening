@@ -282,7 +282,12 @@ def create_memory(
     dream_orchestrator: DreamOrchestrator | None = Depends(get_dream_orchestrator),
 ) -> MemoryResponse:
     """Register evidence and create a canonical memory."""
+    from memory_engine.formation.pii import RegexPIIRedactor
+
     tenant_id = getattr(raw_request.state, "tenant_id", "default")
+    content_to_store = request.content.strip()
+    if configured_pii_redaction_enabled():
+        content_to_store = RegexPIIRedactor().redact(content_to_store)
 
     try:
         use_atomic = (
@@ -293,7 +298,7 @@ def create_memory(
             if getattr(evidence_registry, "sqlite_repository", None) is None:
                 evidence_registry.sqlite_repository = memory_service.repository
             evidence = evidence_registry.prepare(
-                request.content.encode("utf-8"),
+                content_to_store.encode("utf-8"),
                 source=request.source,
                 tenant_id=tenant_id,
                 metadata={
@@ -305,7 +310,7 @@ def create_memory(
             atomic_ev = evidence
         else:
             evidence = evidence_registry.register(
-                request.content.encode("utf-8"),
+                content_to_store.encode("utf-8"),
                 source=request.source,
                 metadata={
                     "scope": request.scope,
@@ -316,7 +321,7 @@ def create_memory(
 
         memory = Memory(
             memory_id=MemoryId.new(),
-            content=request.content.strip(),
+            content=content_to_store,
             memory_type=request.memory_type,
             evidence_ids=(evidence.evidence_id,),
             importance=request.importance,

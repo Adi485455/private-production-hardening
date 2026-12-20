@@ -80,6 +80,11 @@ class PersistentMemoryService:
 
     def create(self, memory: Memory, *, evidence: Evidence | None = None) -> Memory:
         """Persist a new memory and its creation event (and optional evidence atomically)."""
+        from memory_engine.formation.pii import RegexPIIRedactor, configured_pii_redaction_enabled
+
+        if configured_pii_redaction_enabled():
+            memory = replace(memory, content=RegexPIIRedactor().redact(memory.content))
+
         with self._lock:
             event = self._new_event(
                 memory,
@@ -221,6 +226,11 @@ class PersistentMemoryService:
         evidence: Evidence | None = None,
     ) -> Memory:
         """Update a memory and persist its domain event."""
+        from memory_engine.formation.pii import RegexPIIRedactor, configured_pii_redaction_enabled
+
+        if content is not None and configured_pii_redaction_enabled():
+            content = RegexPIIRedactor().redact(content)
+
         with self._lock:
             current = self.repository.get(memory_id)
             self._validate_version(current, expected_version)

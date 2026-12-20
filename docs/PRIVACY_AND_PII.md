@@ -38,10 +38,13 @@ Authenticated tenants can export their complete data bundle via `GET /v1/export`
 ## 4. PII Handling & Optional Redaction
 
 - **Logging & metrics:** Structured logs pass through `RedactingFilter` which scrubs API keys, query-string secrets, and tracebacks. Memory content and user messages are never logged at `INFO` level and never used as metric labels.
-- **Ingestion redaction hook:** Disabled by default (`MEMORY_PII_REDACTION_ENABLED=false`). When enabled, `RegexPIIRedactor` runs inside `MemoryOrchestrator.process()` before extraction, JEV evaluation, evidence storage, and persistence, replacing:
+- **Ingestion & mutation redaction hook:** Disabled by default (`MEMORY_PII_REDACTION_ENABLED=false`). When enabled, `RegexPIIRedactor` runs on **every write path**: `POST /v1/memories`, `PATCH /v1/memories/{id}`, `POST /v1/chat`, `MemoryOrchestrator.process()`, `PersistentMemoryService.create()`, and `PersistentMemoryService.update()` (covering Dream-generated writes as well). Redaction is **best-effort** regex matching — it may miss non-standard formats or occasionally redact lookalike strings. When enabled, **original unredacted text is not retained** in SQLite or `ObjectStore`. Patterns masked:
   - Email addresses -> `[REDACTED_EMAIL]`
   - US SSNs -> `[REDACTED_SSN]`
   - API tokens (`sk-...`, `gsk_...`, `pk_...`, `AKIA...`) -> `[REDACTED_TOKEN]` / `[REDACTED_AWS_KEY]`
   - Phone numbers -> `[REDACTED_PHONE]`
   - Card-like digit sequences -> `[REDACTED_CARD]`
 - Callers may also inject any custom implementation of the `PIIRedactor` protocol into `MemoryOrchestrator`.
+- **Backup retention & `replay-erasures`:** Hard erasure enables `PRAGMA secure_delete = ON` and runs `PRAGMA wal_checkpoint(TRUNCATE)` on the live database. Historical backups taken prior to an erasure may still contain pre-erasure rows until rotated out; operators must run `python -m memory_engine.api.erasure_cli replay-erasures --db <restored.sqlite3> --tombstones <tombstones.json>` after restoring any backup.
+- **Lineage policy:** When erasing a memory that other memories supersede/derive from, the erasure response and tombstone record list those `affected_memory_ids` (IDs only, no content). Passing `cascade=true` additionally erases memories whose sole lineage source (`supersedes`) is the erased memory.
+- **No compliance guarantee:** These engineering controls support privacy-aware operations but do not constitute legal advice or a formal certification (e.g., GDPR/HIPAA/SOC2 compliance depends on your deployment, key management, backup rotation, and organizational processes).
