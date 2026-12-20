@@ -118,6 +118,11 @@ class PersistentMemoryService:
         evidence: Evidence | None = None,
     ) -> Memory:
         """Persist a replacement and its prior-memory transition together."""
+        from memory_engine.formation.pii import RegexPIIRedactor, configured_pii_redaction_enabled
+
+        if configured_pii_redaction_enabled():
+            memory = replace(memory, content=RegexPIIRedactor().redact(memory.content))
+
         with self._lock:
             current = self.repository.get(superseded_memory_id)
             self._validate_version(current, expected_version)

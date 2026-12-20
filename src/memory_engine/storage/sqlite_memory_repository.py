@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
+from typing import Iterator
 
 from memory_engine.kernel.events import (
     MemoryDomainEvent,
@@ -57,14 +59,23 @@ class SQLiteMemoryRepository:
                 check_integrity=(self.database_path != ":memory:"),
             )
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(
             self.database_path,
             timeout=10.0,
         )
         connection.row_factory = sqlite3.Row
         apply_sqlite_pragmas(connection)
-        return connection
+        try:
+            yield connection
+        except Exception:
+            connection.rollback()
+            raise
+        else:
+            connection.commit()
+        finally:
+            connection.close()
 
     @staticmethod
     def _serialize_memory(memory: Memory) -> str:
@@ -1263,6 +1274,16 @@ class SQLiteMemoryRepository:
                         affected_ids.append(rem["memory_id"])
                         if len(sups) == 1 and sups[0] == memory_id:
                             sole_derived_ids.append(rem["memory_id"])
+
+                # Also include memories linked via Dream relationships (consolidated / reflective)
+                rel_rows = connection.execute(
+                    "SELECT source_memory_id, target_memory_id FROM dream_relationships WHERE source_memory_id = ? OR target_memory_id = ?",
+                    (memory_id, memory_id),
+                ).fetchall()
+                for rr in rel_rows:
+                    other = rr["target_memory_id"] if rr["source_memory_id"] == memory_id else rr["source_memory_id"]
+                    if other != memory_id and other not in affected_ids:
+                        affected_ids.append(other)
 
                 rels_deleted = connection.execute(
                     "DELETE FROM dream_relationships WHERE source_memory_id = ? OR target_memory_id = ?",
