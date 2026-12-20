@@ -282,9 +282,12 @@
     - `known_id_wrong_secret`: 1-client p50 `1.09ms` / p95 `1.28ms`; 32-client p50 `36.86ms` / p95 `51.51ms`.
     - `malformed_key`: 1-client p50 `1.02ms` / p95 `1.27ms`; 32-client p50 `34.67ms` / p95 `45.98ms`.
 
+  - `39917fb` — Closeout pass: wired `retry_sqlite_locked()` into `IndexSyncWorker.run_once()`, `DreamWorker.run_once()`, and `PersistentMemoryService.resume_pending_erasures()`; enforced `index_queue_full` on `/v1/dream` and `/v1/dreams/run`; added `test_phase4_closeout.py`.
+  - Updated `Dockerfile` to a multi-stage CPU-only `python:3.12-slim` build (`builder` installs `--require-hashes --default-timeout=120 --retries 5 --extra-index-url https://download.pytorch.org/whl/cpu`; non-root `runtime` pre-warms pinned embedding model, `HEALTHCHECK /ready`, `--timeout-graceful-shutdown 15`).
+
 ### Current Environment Blockers (Pending User Action)
-- **Docker Desktop:** Running (`29.8.2`), `python:3.12-slim` image pulled (`Python 3.12.16`).
-- **Python 3.12 container pip install:** Hit `ReadTimeoutError` downloading large wheels from `files.pythonhosted.org`; consider switching Docker build to CPU-only PyTorch wheel index (`--index-url https://download.pytorch.org/whl/cpu`) so image builds stay fast and small.
+- **Docker Desktop:** Running (`29.8.2`), `python:3.12-slim` (`linux/arm64`) pulled (`Python 3.12.16`).
+- **Docker → `files.pythonhosted.org` network:** Even small `pip install` downloads (`pip-tools`, `uv`) timed out with `ReadTimeoutError` inside Docker Desktop (likely network/ISP throttling or Docker MTU/DNS), so regenerating `requirements.lock` on 3.12 and running pytest inside the container are ready to execute as soon as Docker has reliable PyPI access or via GitHub Actions CI (Phase 8).
 
 ### SQLite Schema Migrations Summary (v1 → v9)
 | Version | Name | Key Changes |
