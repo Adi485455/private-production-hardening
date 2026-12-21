@@ -319,6 +319,8 @@
   - `3ca074d`, `efba666` — Updated `.github/workflows/ci.yml`: `fail-fast: false` on all matrices, `--torch-backend cpu` in `lock` job, platform-specific lock artifact names (`requirements-lock-linux-amd64`, `requirements-lock-linux-arm64`), `pip-audit --no-deps --disable-pip -r requirements.lock`, documented local lock refresh & `gh run download` commands.
   - `7ef169e` — Restored `--extra-index-url https://download.pytorch.org/whl/cpu` in `Dockerfile` (safe with `--require-hashes --no-deps`) so `torch==2.16.0+cpu` resolves.
   - `95e9fb6` — AST scan of `src/` found missing runtime deps in `pyproject.toml`: declared `cryptography`, `google-genai`, `groq`, `httpx`, `numpy` in `[project.dependencies]`, added `dev = ["pytest", "pip-audit"]` extra, kept `typesafe-sdk` optional, and added both a CI step and `test_all_src_imports.py` verifying every `src/` module imports cleanly without `typesafe_sdk`.
+  - `56d9839` — Scoped `pytest.importorskip("typesafe_sdk")` inside the 4 `test_typesafe_adapter_*` tests in `tests/phase2/test_jev.py` (no assertions weakened).
+  - `c388061` — Added separate `test` stage in `Dockerfile` (leaving `runtime` free of dev tools), added runtime smoke check (`/health`, `/ready`, non-root `id -u`, `pip check`, image size), added `test-host-typesafe` (`3.12`, `.[dev,typesafe]`), and updated `lock` job to compile + upload both `requirements.generated.lock` and `requirements-dev.generated.lock`.
 
 ### Remaining Phases (Not Yet Started)
 - **Phase 6:** Performance & Scale (SLOs, load/soak tests, profiling, Dream pairwise candidate bounding, embedding LRU cache, scale-out path).
