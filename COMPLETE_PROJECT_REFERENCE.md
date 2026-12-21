@@ -184,7 +184,7 @@
 >
 > **Current HEAD:** see `git log -1` (pushed to `origin/main` up to `2b92618`; Phases 2–4 commits are **local only, not pushed**).  
 > **Current SQLite Schema Version:** `10` (`LATEST_SCHEMA_VERSION = 10` in `src/memory_engine/storage/migrations.py`).  
-> **Latest Verified Test Count:** **`336 passed, 2 skipped, 0 warnings`** (locally on Python 3.14.8 with `filterwarnings = ["error", ...]`; `pip-audit --no-deps --disable-pip -r requirements.lock` → `No known vulnerabilities found`).  
+> **Latest Verified Test Count:** **`337 passed, 2 skipped, 0 warnings`** (locally on Python 3.14.8 with `filterwarnings = ["error", ...]`; `pip-audit --no-deps --disable-pip -r requirements.lock` → `No known vulnerabilities found`).  
 > **Note:** Earlier roadmap items #1 (`POST /v1/chat`), #3 (`DELETE /v1/memories/{memory_id}`), #8 (API auth & rate limiting), and #10 (`MEMORY_JEV_PROVIDER`) are now **DONE**.
 
 ### Non-Negotiable Invariants (Preserved Across All Phases)
@@ -317,6 +317,8 @@
   - `30d23f8` + follow-up — Made `typesafe_sdk` lazy in `decision/__init__.py` (PEP 562 `__getattr__`) and `typesafe_adapter.py` (with `None` module-level placeholders so existing monkeypatches still work without changing test assertions), added subprocess test `test_typesafe_optional_import.py`.
   - `a95e05b` — Updated `Dockerfile` builder to install strictly from `requirements.lock` using `--require-hashes --no-deps --default-timeout=120 --retries 5` (no mixed `--extra-index-url`) followed by `pip check`.
   - `3ca074d`, `efba666` — Updated `.github/workflows/ci.yml`: `fail-fast: false` on all matrices, `--torch-backend cpu` in `lock` job, platform-specific lock artifact names (`requirements-lock-linux-amd64`, `requirements-lock-linux-arm64`), `pip-audit --no-deps --disable-pip -r requirements.lock`, documented local lock refresh & `gh run download` commands.
+  - `7ef169e` — Restored `--extra-index-url https://download.pytorch.org/whl/cpu` in `Dockerfile` (safe with `--require-hashes --no-deps`) so `torch==2.16.0+cpu` resolves.
+  - `95e9fb6` — AST scan of `src/` found missing runtime deps in `pyproject.toml`: declared `cryptography`, `google-genai`, `groq`, `httpx`, `numpy` in `[project.dependencies]`, added `dev = ["pytest", "pip-audit"]` extra, kept `typesafe-sdk` optional, and added both a CI step and `test_all_src_imports.py` verifying every `src/` module imports cleanly without `typesafe_sdk`.
 
 ### Remaining Phases (Not Yet Started)
 - **Phase 6:** Performance & Scale (SLOs, load/soak tests, profiling, Dream pairwise candidate bounding, embedding LRU cache, scale-out path).
