@@ -13,16 +13,35 @@ from memory_engine.resilience import CircuitBreaker, CircuitOpenError, is_transi
 
 _TYPESAFE_JEV_BREAKER = CircuitBreaker("jev:typesafe")
 
+# Lazy optional symbols (patched in unit tests or populated on first use)
+Choice: Any = None
+Noul: Any = None
+Score: Any = None
+TypeSafeClient: Any = None
+
 
 def _import_typesafe_sdk():
+    global Choice, Noul, Score, TypeSafeClient
+    if TypeSafeClient is not None and Choice is not None and Noul is not None and Score is not None:
+        return Choice, Noul, Score, TypeSafeClient
     try:
-        from typesafe_sdk import Choice, Noul, Score, TypeSafeClient
+        from typesafe_sdk import (
+            Choice as _Choice,
+            Noul as _Noul,
+            Score as _Score,
+            TypeSafeClient as _TypeSafeClient,
+        )
     except ImportError as exc:
         raise ImportError(
             "typesafe_sdk is required when MEMORY_JEV_PROVIDER=typesafe. "
             "Install it with: pip install '.[typesafe]'"
         ) from exc
-    return Choice, Noul, Score, TypeSafeClient
+    return (
+        Choice if Choice is not None else _Choice,
+        Noul if Noul is not None else _Noul,
+        Score if Score is not None else _Score,
+        TypeSafeClient if TypeSafeClient is not None else _TypeSafeClient,
+    )
 
 
 class TypeSafeJEVAdapter:
@@ -96,13 +115,13 @@ class TypeSafeJEVAdapter:
         }
 
         try:
-            Choice, Noul, Score, TypeSafeClient = _import_typesafe_sdk()
-            with TypeSafeClient(model=self.model) as client:
+            _Choice, _Noul, _Score, _TypeSafeClient = _import_typesafe_sdk()
+            with _TypeSafeClient(model=self.model) as client:
                 response = retry_with_backoff(
                     lambda: client.system_one(
                         state=state,
                         questions={
-                            "action": Choice(
+                            "action": _Choice(
                                 instructions=(
                                     "Choose the safest appropriate memory action. "
                                     "Respect scope, memory status, provenance, and "
@@ -110,7 +129,7 @@ class TypeSafeJEVAdapter:
                                 ),
                                 criteria=action_criteria,
                             ),
-                            "confidence": Score(
+                            "confidence": _Score(
                                 instructions=(
                                     "Rate the strength of the evidence supporting "
                                     "the proposed action."
@@ -121,7 +140,7 @@ class TypeSafeJEVAdapter:
                                     "Strong evidence",
                                 ],
                             ),
-                            "needs_review": Noul(
+                            "needs_review": _Noul(
                                 instructions=(
                                     "Does this decision require additional reasoning "
                                     "or human review before canonical memory changes?"
