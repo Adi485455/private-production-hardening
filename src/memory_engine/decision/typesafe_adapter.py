@@ -6,14 +6,23 @@ The adapter never mutates canonical memories.
 
 from typing import Any
 
-from typesafe_sdk import Choice, Noul, Score, TypeSafeClient
-
 from memory_engine.decision.jev import JEV, JEVAction, JEVDecision
+from memory_engine.formation.candidate import CandidateMemory
+from memory_engine.kernel.models import Memory
 from memory_engine.resilience import CircuitBreaker, CircuitOpenError, is_transient_error, retry_with_backoff
 
 _TYPESAFE_JEV_BREAKER = CircuitBreaker("jev:typesafe")
-from memory_engine.formation.candidate import CandidateMemory
-from memory_engine.kernel.models import Memory
+
+
+def _import_typesafe_sdk():
+    try:
+        from typesafe_sdk import Choice, Noul, Score, TypeSafeClient
+    except ImportError as exc:
+        raise ImportError(
+            "typesafe_sdk is required when MEMORY_JEV_PROVIDER=typesafe. "
+            "Install it with: pip install '.[typesafe]'"
+        ) from exc
+    return Choice, Noul, Score, TypeSafeClient
 
 
 class TypeSafeJEVAdapter:
@@ -87,6 +96,7 @@ class TypeSafeJEVAdapter:
         }
 
         try:
+            Choice, Noul, Score, TypeSafeClient = _import_typesafe_sdk()
             with TypeSafeClient(model=self.model) as client:
                 response = retry_with_backoff(
                     lambda: client.system_one(
