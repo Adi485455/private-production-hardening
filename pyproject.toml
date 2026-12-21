@@ -8,16 +8,22 @@ version = "0.1.0"
 description = "A provenance-preserving cognitive memory system for LLM agents"
 requires-python = ">=3.11"
 dependencies = [
-    "fastapi",
-    "uvicorn[standard]",
-    "pydantic",
+    "cryptography",
     "falkordb",
+    "fastapi",
+    "google-genai",
+    "groq",
+    "httpx",
+    "numpy",
+    "pydantic",
     "qdrant-client",
     "sentence-transformers",
+    "uvicorn[standard]",
 ]
 
 [project.optional-dependencies]
 typesafe = ["typesafe-sdk"]
+dev = ["pytest", "pip-audit"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

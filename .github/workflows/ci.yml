@@ -76,6 +76,19 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install --extra-index-url https://download.pytorch.org/whl/cpu -e . pytest
+      - name: Verify every module under src/ imports cleanly without optional extras
+        run: |
+          python -c "
+          import importlib, pathlib
+          root = pathlib.Path('src')
+          for p in sorted(root.rglob('*.py')):
+              if p.name == '__init__.py':
+                  mod = '.'.join(p.relative_to(root).parent.parts)
+              else:
+                  mod = '.'.join(p.relative_to(root).with_suffix('').parts)
+              importlib.import_module(mod)
+          print('All src modules imported cleanly')
+          "
       - name: Run tests
         run: pytest tests/ -q
 
