@@ -6,7 +6,7 @@ name: CI
 #      uv pip compile --python-version 3.12 --generate-hashes --torch-backend cpu \
 #      -o requirements.lock pyproject.toml"
 # Or download the CI-generated lock artifact:
-#   gh run download <run-id> -n requirements-lock-0 -D .
+#   gh run download <run-id> -n requirements-lock-linux-amd64 -D .
 
 on:
   push:
@@ -21,7 +21,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [linux/amd64, linux/arm64]
+        include:
+          - platform: linux/amd64
+            artifact: requirements-lock-linux-amd64
+          - platform: linux/arm64
+            artifact: requirements-lock-linux-arm64
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -37,7 +41,7 @@ jobs:
               cp /tmp/requirements.generated.lock /app/requirements.generated.lock"
       - uses: actions/upload-artifact@v4
         with:
-          name: requirements-lock-${{ strategy.job-index }}
+          name: ${{ matrix.artifact }}
           path: requirements.generated.lock
       - name: Fail if committed lock differs (amd64 baseline)
         if: matrix.platform == 'linux/amd64'
