@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
@@ -65,6 +67,7 @@ class TombstoneLog:
             with self.path.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(record, sort_keys=True) + "\n")
                 f.flush()
+                os.fsync(f.fileno())
             return record
 
     def read_all(self) -> list[dict[str, object]]:
@@ -96,3 +99,17 @@ class TombstoneLog:
         """Return current chain head hash and entry count for backup manifests."""
         last_hash, count = self._last_hash_and_offset()
         return {"count": count, "head_hash": last_hash}
+
+    def sync_to(self, destination: str | Path) -> dict[str, object]:
+        """Atomically copy this verified tombstone log to an offsite/backup destination."""
+        dest = Path(destination)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock:
+            if not self.path.exists():
+                return {"synced": False, "count": 0, "head_hash": self.GENESIS_HASH}
+            if not self.verify_chain():
+                raise RuntimeError("Refusing to sync tampered tombstone log")
+            tmp = dest.with_suffix(dest.suffix + ".tmp")
+            shutil.copy2(self.path, tmp)
+            os.replace(tmp, dest)
+            return {"synced": True, **self.current_position()}

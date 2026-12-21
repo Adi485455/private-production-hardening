@@ -64,6 +64,10 @@ def main() -> None:
     p_replay.add_argument("--tombstones", required=True, type=Path, help="Path to tombstones JSON file")
     p_replay.add_argument("--objects-dir", type=Path, default=None, help="Optional ObjectStore root")
 
+    p_sync = sub.add_parser("sync-tombstones", help="Copy verified tombstone JSONL log to backup destination")
+    p_sync.add_argument("--src", required=True, type=Path, help="Source tombstones.jsonl")
+    p_sync.add_argument("--dst", required=True, type=Path, help="Destination tombstones.jsonl")
+
     args = parser.parse_args()
     if args.command == "replay-erasures":
         count = replay_erasures_from_file(
@@ -72,6 +76,11 @@ def main() -> None:
             objects_dir=args.objects_dir,
         )
         print(f"Replayed {count} erasure tombstone(s).")
+    elif args.command == "sync-tombstones":
+        from memory_engine.storage.tombstone_log import TombstoneLog
+
+        res = TombstoneLog(args.src).sync_to(args.dst)
+        print(json.dumps(res))
 
 
 if __name__ == "__main__":

@@ -66,6 +66,30 @@ def create_online_backup(data_dir: Path, backup_dir: Path) -> dict[str, object]:
     return manifest
 
 
+def encrypt_file_aes_gcm(src_path: Path, dst_path: Path, key: bytes) -> None:
+    """Encrypt a backup file using AES-256-GCM (12-byte random nonce prefix)."""
+    import os
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    if len(key) != 32:
+        raise ValueError("AES-256-GCM backup key must be exactly 32 bytes")
+    nonce = os.urandom(12)
+    ciphertext = AESGCM(key).encrypt(nonce, src_path.read_bytes(), None)
+    dst_path.write_bytes(nonce + ciphertext)
+
+
+def decrypt_file_aes_gcm(src_path: Path, dst_path: Path, key: bytes) -> None:
+    """Decrypt an AES-256-GCM backup file written by encrypt_file_aes_gcm."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    if len(key) != 32:
+        raise ValueError("AES-256-GCM backup key must be exactly 32 bytes")
+    blob = src_path.read_bytes()
+    nonce, ciphertext = blob[:12], blob[12:]
+    plaintext = AESGCM(key).decrypt(nonce, ciphertext, None)
+    dst_path.write_bytes(plaintext)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Online backup for Cognitive Memory Engine")
     parser.add_argument("--data-dir", type=Path, required=True)
