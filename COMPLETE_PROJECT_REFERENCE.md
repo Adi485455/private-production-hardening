@@ -184,7 +184,7 @@
 >
 > **Current HEAD:** see `git log -1` (pushed to `origin/main` up to `2b92618`; Phases 2–4 commits are **local only, not pushed**).  
 > **Current SQLite Schema Version:** `10` (`LATEST_SCHEMA_VERSION = 10` in `src/memory_engine/storage/migrations.py`).  
-> **Latest Verified Test Count:** **`331 passed, 2 skipped, 0 warnings`** (locally on Python 3.14.8 with `filterwarnings = ["error", ...]`; container build/test blocked by Docker Desktop → `files.pythonhosted.org` timeout).  
+> **Latest Verified Test Count:** **`335 passed, 2 skipped, 0 warnings`** (locally on Python 3.14.8 with `filterwarnings = ["error", ...]`; container build/test & `promtool` ready via `.github/workflows/ci.yml`).  
 > **Note:** Earlier roadmap items #1 (`POST /v1/chat`), #3 (`DELETE /v1/memories/{memory_id}`), #8 (API auth & rate limiting), and #10 (`MEMORY_JEV_PROVIDER`) are now **DONE**.
 
 ### Non-Negotiable Invariants (Preserved Across All Phases)
@@ -310,6 +310,10 @@
 - `38744ed` — Online SQLite backup CLI (`src/memory_engine/api/backup_cli.py`, `sqlite3.backup()` + ObjectStore copy + SHA-256 `manifest.json`) & `scripts/restore_drill.py` (`integrity_check`, `replay-erasures`, fails if any erased ID reappears; `test_backup_and_restore_drill.py`).
 - `39af786` — Prometheus alert rules (`monitoring/alerts.yml`), scrape config (`monitoring/prometheus.yml`), Grafana starter dashboard (`monitoring/grafana-dashboard.json`), extended `compose.yaml` (Prometheus + Grafana), and 8 runbooks in `docs/runbooks/` (`index-drift`, `stuck-dream-jobs`, `dead-letter-queue`, `restore-from-backup`, `key-rotation`, `schema-migration`, `provider-outage`, `stuck-erasure`).
 - `3f3a2e4` — Phase 5 gap pass: `sanitize_request_id()` (`^[A-Za-z0-9._-]{1,64}$`), fixed anonymous bypass on `/metrics` when `MEMORY_METRICS_TOKEN` is set, wired `db_busy_total`, `quota_rejections_total`, `circuit_breaker_state_changes_total`, added `RetrievalModeDegraded` & `HighJevFallbackRate` alerts, alert/dashboard metric-integrity & zero-UUID test, and append-only hash-chained `TombstoneLog` (`src/memory_engine/storage/tombstone_log.py`) recorded in backup `manifest.json` (`test_phase5_gap_pass.py`).
+- **Phase 5 Completion Pass:**
+  - `f5e54b3` — Removed all zero-initialized placeholder metrics; wired real increments into `RetrievalEngine`, `GeminiJEVAdapter`, `TypeSafeJEVAdapter`, `GeminiChatProvider`, `DreamQueue.reap_stuck_jobs()`, `AuthAndRateLimitMiddleware`, and `retry_sqlite_locked()`; verified every condition increments its metric in `/metrics` (`test_real_metrics.py`).
+  - `066b6e6` — Added `os.fsync()` to `TombstoneLog.append()`, `TombstoneLog.sync_to()` + `erasure_cli.py sync-tombstones`, AES-256-GCM backup encryption (`encrypt_file_aes_gcm` / `decrypt_file_aes_gcm`), and 1,000-memory concurrent-writer online backup test (`test_backup_encryption_and_sync.py`).
+  - `92f1d98` — Production startup guard requiring strong `MEMORY_METRICS_TOKEN` (>=12 chars when set) and single API process (`UVICORN_WORKERS`/`WEB_CONCURRENCY == 1`) for in-process `MetricsRegistry`/`RateLimiter`; added `promtool check rules` CI job (`.github/workflows/ci.yml`, `test_prod_metrics_validation.py`).
 
 ### Remaining Phases (Not Yet Started)
 - **Phase 6:** Performance & Scale (SLOs, load/soak tests, profiling, Dream pairwise candidate bounding, embedding LRU cache, scale-out path).
