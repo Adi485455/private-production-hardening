@@ -1,5 +1,5 @@
 # Multi-stage CPU-only production image (python:3.12-slim)
-# Requirements compiled inside python:3.12-slim with uv (no mixed --extra-index-url):
+# Requirements compiled inside python:3.12-slim with uv:
 #   docker run --rm --platform linux/amd64 -v "$PWD:/app" -w /app python:3.12-slim bash -c \
 #     "pip install --quiet --no-cache-dir uv && \
 #      uv pip compile --python-version 3.12 --generate-hashes --torch-backend cpu \
@@ -23,8 +23,9 @@ COPY scripts ./scripts
 RUN pip install --require-hashes --no-deps --default-timeout=120 --retries 5 \
         --extra-index-url https://download.pytorch.org/whl/cpu \
         -r requirements.lock \
-    && pip install --no-deps -e . \
-    && pip check
+    && pip install --no-deps . \
+    && pip check \
+    && python -c "import memory_engine; p = memory_engine.__file__; print('Installed:', p); assert '/build/src' not in p and '/app/src' not in p, f'Unexpected editable path: {p}'"
 
 FROM builder AS test
 
@@ -36,7 +37,8 @@ COPY requirements-dev.lock ./
 RUN pip install --require-hashes --no-deps --default-timeout=120 --retries 5 \
         --extra-index-url https://download.pytorch.org/whl/cpu \
         -r requirements-dev.lock \
-    && pip check
+    && pip check \
+    && python -c "import memory_engine; p = memory_engine.__file__; print('Test target:', p); assert '/build/src' not in p and '/app/src' not in p, f'Unexpected editable path: {p}'"
 
 CMD ["python", "-m", "pytest", "tests/", "-q"]
 
@@ -57,13 +59,15 @@ RUN addgroup --system --gid 10001 appgroup \
     && adduser --system --uid 10001 --gid 10001 --no-create-home appuser
 
 COPY --from=builder /opt/venv /opt/venv
-COPY pyproject.toml README.md ./
-COPY src ./src
-COPY scripts ./scripts
 
+# Pre-download pinned embedding model as root into HF_HOME, then chown to appuser.
 RUN mkdir -p /app/.memory_data /app/.hf_cache \
     && python -c "from memory_engine.storage.embeddings import EmbeddingService; EmbeddingService().embed('warmup')" \
     && chown -R appuser:appgroup /app/.memory_data /app/.hf_cache
+
+# Prevent any outbound Hugging Face downloads at runtime.
+ENV HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1
 
 USER appuser
 
