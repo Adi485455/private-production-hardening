@@ -103,6 +103,17 @@ def validate_production_secrets(db_path: str | None = None) -> None:
         raise RuntimeError(
             "MEMORY_ENV=production requires MEMORY_API_KEYS or at least one active DB API key."
         )
+    metrics_token = os.getenv("MEMORY_METRICS_TOKEN", "").strip()
+    if metrics_token and (metrics_token.lower() in _WEAK_KEYS or len(metrics_token) < 12):
+        raise RuntimeError(
+            "MEMORY_ENV=production refuses weak or short (<12 chars) MEMORY_METRICS_TOKEN."
+        )
+    workers_env = os.getenv("UVICORN_WORKERS") or os.getenv("WEB_CONCURRENCY")
+    if workers_env and int(workers_env) > 1:
+        raise RuntimeError(
+            "In-process MetricsRegistry and RateLimiter require a single API process per container "
+            "(UVICORN_WORKERS/WEB_CONCURRENCY must be 1)."
+        )
     for raw_key in env_keys:
         if raw_key.lower() in _WEAK_KEYS or len(raw_key) < 12:
             raise RuntimeError(

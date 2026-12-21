@@ -96,3 +96,15 @@ jobs:
           pip install --extra-index-url https://download.pytorch.org/whl/cpu -e .
       - name: Run restore drill
         run: python scripts/restore_drill.py
+
+  promtool:
+    name: Validate Prometheus alert rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run promtool check rules
+        run: |
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/monitoring:/monitoring:ro" \
+            prom/prometheus:latest \
+            check rules /monitoring/alerts.yml
