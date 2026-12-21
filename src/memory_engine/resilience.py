@@ -255,5 +255,12 @@ def retry_sqlite_locked(
             if attempt + 1 < max_attempts:
                 delay = min(max_delay_seconds, base_delay_seconds * (2 ** attempt))
                 time.sleep(delay + random.uniform(0.0, delay * 0.5))
+            else:
+                try:
+                    from memory_engine.api.observability import METRICS
+
+                    METRICS.inc("db_busy_total", {"component": "worker"})
+                except Exception:
+                    pass
     assert last_exc is not None
     raise last_exc

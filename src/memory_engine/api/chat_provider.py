@@ -80,8 +80,20 @@ class GeminiChatProvider:
                 circuit_breaker=get_provider_breaker(self.provider_name),
             )
         except CircuitOpenError:
+            try:
+                from memory_engine.api.observability import METRICS
+
+                METRICS.inc("llm_errors_total", {"provider": self.provider_name})
+            except Exception:
+                pass
             raise
         except Exception as exc:
+            try:
+                from memory_engine.api.observability import METRICS
+
+                METRICS.inc("llm_errors_total", {"provider": self.provider_name})
+            except Exception:
+                pass
             raise ChatProviderError(f"Gemini chat failed after retry: {type(exc).__name__}") from exc
 
 

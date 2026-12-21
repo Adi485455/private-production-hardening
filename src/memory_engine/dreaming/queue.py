@@ -437,6 +437,13 @@ class DreamQueue:
             except Exception:
                 connection.rollback()
                 raise
+        if reaped > 0:
+            try:
+                from memory_engine.api.observability import METRICS
+
+                METRICS.inc("dream_lease_reclaims_total", {}, float(reaped))
+            except Exception:
+                pass
         return reaped
 
     def heartbeat(self, job_id: str, *, attempt: int) -> bool:

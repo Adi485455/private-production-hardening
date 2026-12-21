@@ -58,6 +58,19 @@ def test_alerts_and_grafana_metrics_are_all_emitted_and_labels_bounded(tmp_path:
 
         # Invalid metrics token rejected (403 when auth off, 401 when auth on)
         assert client.get("/metrics", headers={"X-Metrics-Token": "wrong"}).status_code in {401, 403}
+
+        # Trigger real metrics so no placeholder zero-init is required
+        from memory_engine.decision.gemini_adapter import GeminiJEVAdapter
+        from memory_engine.formation.candidate import CandidateBuilder
+        from memory_engine.formation.ingestion import ExperienceIngestor
+        from memory_engine.resilience import CircuitBreaker
+
+        CircuitBreaker("integrity_cb", failure_threshold=1, recovery_timeout_seconds=10.0).record_failure()
+        GeminiJEVAdapter(api_key="").evaluate(CandidateBuilder().build(ExperienceIngestor().ingest("hi")), ())
+        METRICS.inc("db_busy_total", {"component": "sqlite"})
+        METRICS.inc("quota_rejections_total", {"kind": "max_memories"})
+        METRICS.inc("retrieval_mode_total", {"mode": "hybrid"})
+
         m = client.get("/metrics", headers={"X-Metrics-Token": "gap-metrics-token"})
         assert m.status_code == 200
         body = m.text

@@ -123,9 +123,21 @@ class TypeSafeJEVAdapter:
                     circuit_breaker=_TYPESAFE_JEV_BREAKER,
                 )
         except CircuitOpenError:
+            try:
+                from memory_engine.api.observability import METRICS
+
+                METRICS.inc("jev_fallback_total", {"provider": "typesafe"})
+            except Exception:
+                pass
             return JEV().evaluate(candidate, existing_memories)
         except Exception as exc:
             if is_transient_error(exc):
+                try:
+                    from memory_engine.api.observability import METRICS
+
+                    METRICS.inc("jev_fallback_total", {"provider": "typesafe"})
+                except Exception:
+                    pass
                 return JEV().evaluate(candidate, existing_memories)
             raise
 

@@ -368,6 +368,9 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
                     )
                 raise
             if not within_quota:
+                from memory_engine.api.observability import METRICS
+
+                METRICS.inc("quota_rejections_total", {"kind": "daily_requests"})
                 return JSONResponse(
                     status_code=429,
                     content={"detail": "Tenant daily request quota exceeded"},

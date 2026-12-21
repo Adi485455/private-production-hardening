@@ -44,6 +44,12 @@ class GeminiJEVAdapter:
     ) -> JEVDecision:
         """Evaluate a candidate using Gemini if configured, else deterministic JEV."""
         if not self.api_key:
+            try:
+                from memory_engine.api.observability import METRICS
+
+                METRICS.inc("jev_fallback_total", {"provider": "gemini"})
+            except Exception:
+                pass
             return self.fallback.evaluate(candidate, existing_memories)
 
         try:

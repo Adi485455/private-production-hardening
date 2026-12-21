@@ -358,6 +358,15 @@ class RetrievalEngine:
         raw_tokens = max(1, all_scope_chars // 4)
         ctx_tokens = max(0, len(context) // 4)
 
+        try:
+            from memory_engine.api.observability import METRICS
+
+            METRICS.inc("retrieval_mode_total", {"mode": retrieval_mode})
+            for dr in degraded_reasons:
+                METRICS.inc("retrieval_degraded_total", {"reason": dr.split(":", 1)[0]})
+        except Exception:
+            pass
+
         return RetrievalOutput(
             items=top_results,
             context=context,
