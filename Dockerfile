@@ -26,6 +26,13 @@ RUN pip install --require-hashes --no-deps --default-timeout=120 --retries 5 \
     && pip install --no-deps -e . \
     && pip check
 
+FROM builder AS test
+
+COPY tests ./tests
+RUN pip install --no-cache-dir pytest
+
+CMD ["python", "-m", "pytest", "tests/", "-q"]
+
 FROM python:3.12-slim AS runtime
 
 WORKDIR /app

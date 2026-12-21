@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
-      - name: Regenerate CPU-only requirements.lock inside python:3.12-slim
+      - name: Regenerate CPU-only requirements.lock and requirements-dev.lock inside python:3.12-slim
         run: |
           docker run --rm --platform ${{ matrix.platform }} \
             -v "$PWD:/app" -w /app python:3.12-slim \
@@ -38,29 +38,58 @@ jobs:
               uv pip compile --python-version 3.12 --generate-hashes \
               --torch-backend cpu \
               -o /tmp/requirements.generated.lock pyproject.toml && \
-              cp /tmp/requirements.generated.lock /app/requirements.generated.lock"
+              uv pip compile --python-version 3.12 --generate-hashes \
+              --torch-backend cpu --extra dev \
+              -o /tmp/requirements-dev.generated.lock pyproject.toml && \
+              cp /tmp/requirements.generated.lock /app/requirements.generated.lock && \
+              cp /tmp/requirements-dev.generated.lock /app/requirements-dev.generated.lock"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: requirements.generated.lock
+          path: |
+            requirements.generated.lock
+            requirements-dev.generated.lock
       - name: Fail if committed lock differs (amd64 baseline)
         if: matrix.platform == 'linux/amd64'
-        run: diff -u requirements.lock requirements.generated.lock
+        run: |
+          diff -u requirements.lock requirements.generated.lock
+          if [ -f requirements-dev.lock ]; then
+            diff -u requirements-dev.lock requirements-dev.generated.lock
+          fi
 
   test-container:
-    name: Docker build + pytest (Python 3.12)
+    name: Docker test target + runtime smoke check (Python 3.12)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build multi-stage runtime image
-        run: docker build -t cognitive-memory-engine:ci .
-      - name: Run full pytest suite inside container
+      - name: Build test target and run full pytest suite
         run: |
-          docker run --rm --entrypoint bash cognitive-memory-engine:ci \
-            -c "pip install --no-cache-dir pytest && python -m pytest tests/ -q"
+          docker build --target test -t cognitive-memory-engine:test .
+          docker run --rm cognitive-memory-engine:test python -m pytest tests/ -q
+      - name: Build runtime target (no dev tools) and smoke-test
+        run: |
+          docker build --target runtime -t cognitive-memory-engine:runtime .
+          docker images cognitive-memory-engine:runtime --format "Runtime image size: {{.Size}}"
+          test "$(docker run --rm --entrypoint id cognitive-memory-engine:runtime -u)" != "0"
+          docker run --rm --entrypoint pip cognitive-memory-engine:runtime check
+          docker run -d --name cme-smoke -p 127.0.0.1:8000:8000 \
+            -e MEMORY_WARM_EMBEDDINGS_ON_STARTUP=false \
+            -e MEMORY_INDEXING_ENABLED=false \
+            cognitive-memory-engine:runtime
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/health >/dev/null && curl -sf http://127.0.0.1:8000/ready >/dev/null; then
+              echo "Smoke check PASSED: /health and /ready returned 200"
+              docker rm -f cme-smoke
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs cme-smoke
+          docker rm -f cme-smoke
+          exit 1
 
   test-host:
-    name: Host pytest (${{ matrix.python-version }})
+    name: Host pytest base install (${{ matrix.python-version }})
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.python-version == '3.14' }}
     strategy:
@@ -90,6 +119,21 @@ jobs:
           print('All src modules imported cleanly')
           "
       - name: Run tests
+        run: pytest tests/ -q
+
+  test-host-typesafe:
+    name: Host pytest with typesafe extra (3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies with dev and typesafe extras
+        run: |
+          python -m pip install --upgrade pip
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[dev,typesafe]"
+      - name: Run full test suite (including test_typesafe_adapter_*)
         run: pytest tests/ -q
 
   security:
