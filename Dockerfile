@@ -18,7 +18,10 @@ COPY pyproject.toml README.md requirements.lock ./
 COPY src ./src
 COPY scripts ./scripts
 
+# Using --extra-index-url is safe here because --require-hashes --no-deps
+# rejects any artifact whose SHA-256 hash is not explicitly listed in requirements.lock.
 RUN pip install --require-hashes --no-deps --default-timeout=120 --retries 5 \
+        --extra-index-url https://download.pytorch.org/whl/cpu \
         -r requirements.lock \
     && pip install --no-deps -e . \
     && pip check
