@@ -29,7 +29,14 @@ RUN pip install --require-hashes --no-deps --default-timeout=120 --retries 5 \
 FROM builder AS test
 
 COPY tests ./tests
-RUN pip install --no-cache-dir pytest
+COPY monitoring ./monitoring
+COPY requirements-dev.lock ./
+# Using --extra-index-url is safe here because --require-hashes --no-deps
+# rejects any artifact whose SHA-256 hash is not explicitly listed in requirements-dev.lock.
+RUN pip install --require-hashes --no-deps --default-timeout=120 --retries 5 \
+        --extra-index-url https://download.pytorch.org/whl/cpu \
+        -r requirements-dev.lock \
+    && pip check
 
 CMD ["python", "-m", "pytest", "tests/", "-q"]
 
