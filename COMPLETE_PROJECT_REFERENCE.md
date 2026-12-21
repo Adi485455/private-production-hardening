@@ -316,7 +316,7 @@
   - **CI Defect Fix Pass (branch `production-hardening`):**
   - `30d23f8` + follow-up — Made `typesafe_sdk` lazy in `decision/__init__.py` (PEP 562 `__getattr__`) and `typesafe_adapter.py` (with `None` module-level placeholders so existing monkeypatches still work without changing test assertions), added subprocess test `test_typesafe_optional_import.py`.
   - `a95e05b` — Updated `Dockerfile` builder to install strictly from `requirements.lock` using `--require-hashes --no-deps --default-timeout=120 --retries 5` (no mixed `--extra-index-url`) followed by `pip check`.
-  - `3ca074d` — Updated `.github/workflows/ci.yml`: `fail-fast: false` on all matrices, `--torch-backend cpu` in `lock` job, `pip-audit --no-deps --disable-pip -r requirements.lock`, documented local lock refresh & `gh run download` commands.
+  - `3ca074d`, `efba666` — Updated `.github/workflows/ci.yml`: `fail-fast: false` on all matrices, `--torch-backend cpu` in `lock` job, platform-specific lock artifact names (`requirements-lock-linux-amd64`, `requirements-lock-linux-arm64`), `pip-audit --no-deps --disable-pip -r requirements.lock`, documented local lock refresh & `gh run download` commands.
 
 ### Remaining Phases (Not Yet Started)
 - **Phase 6:** Performance & Scale (SLOs, load/soak tests, profiling, Dream pairwise candidate bounding, embedding LRU cache, scale-out path).
