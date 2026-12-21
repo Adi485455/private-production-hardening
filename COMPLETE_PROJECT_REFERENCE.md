@@ -184,7 +184,7 @@
 >
 > **Current HEAD:** see `git log -1` (pushed to `origin/main` up to `2b92618`; Phases 2–4 commits are **local only, not pushed**).  
 > **Current SQLite Schema Version:** `10` (`LATEST_SCHEMA_VERSION = 10` in `src/memory_engine/storage/migrations.py`).  
-> **Latest Verified Test Count:** **`335 passed, 2 skipped, 0 warnings`** (locally on Python 3.14.8 with `filterwarnings = ["error", ...]`; container build/test & `promtool` ready via `.github/workflows/ci.yml`).  
+> **Latest Verified Test Count:** **`336 passed, 2 skipped, 0 warnings`** (locally on Python 3.14.8 with `filterwarnings = ["error", ...]`; `pip-audit --no-deps --disable-pip -r requirements.lock` → `No known vulnerabilities found`).  
 > **Note:** Earlier roadmap items #1 (`POST /v1/chat`), #3 (`DELETE /v1/memories/{memory_id}`), #8 (API auth & rate limiting), and #10 (`MEMORY_JEV_PROVIDER`) are now **DONE**.
 
 ### Non-Negotiable Invariants (Preserved Across All Phases)
@@ -313,7 +313,10 @@
 - **Phase 5 Completion Pass:**
   - `f5e54b3` — Removed all zero-initialized placeholder metrics; wired real increments into `RetrievalEngine`, `GeminiJEVAdapter`, `TypeSafeJEVAdapter`, `GeminiChatProvider`, `DreamQueue.reap_stuck_jobs()`, `AuthAndRateLimitMiddleware`, and `retry_sqlite_locked()`; verified every condition increments its metric in `/metrics` (`test_real_metrics.py`).
   - `066b6e6` — Added `os.fsync()` to `TombstoneLog.append()`, `TombstoneLog.sync_to()` + `erasure_cli.py sync-tombstones`, AES-256-GCM backup encryption (`encrypt_file_aes_gcm` / `decrypt_file_aes_gcm`), and 1,000-memory concurrent-writer online backup test (`test_backup_encryption_and_sync.py`).
-  - `92f1d98` — Production startup guard requiring strong `MEMORY_METRICS_TOKEN` (>=12 chars when set) and single API process (`UVICORN_WORKERS`/`WEB_CONCURRENCY == 1`) for in-process `MetricsRegistry`/`RateLimiter`; added `promtool check rules` CI job (`.github/workflows/ci.yml`, `test_prod_metrics_validation.py`).
+  - **CI Defect Fix Pass (branch `production-hardening`):**
+  - `30d23f8` + follow-up — Made `typesafe_sdk` lazy in `decision/__init__.py` (PEP 562 `__getattr__`) and `typesafe_adapter.py` (with `None` module-level placeholders so existing monkeypatches still work without changing test assertions), added subprocess test `test_typesafe_optional_import.py`.
+  - `a95e05b` — Updated `Dockerfile` builder to install strictly from `requirements.lock` using `--require-hashes --no-deps --default-timeout=120 --retries 5` (no mixed `--extra-index-url`) followed by `pip check`.
+  - `3ca074d` — Updated `.github/workflows/ci.yml`: `fail-fast: false` on all matrices, `--torch-backend cpu` in `lock` job, `pip-audit --no-deps --disable-pip -r requirements.lock`, documented local lock refresh & `gh run download` commands.
 
 ### Remaining Phases (Not Yet Started)
 - **Phase 6:** Performance & Scale (SLOs, load/soak tests, profiling, Dream pairwise candidate bounding, embedding LRU cache, scale-out path).
