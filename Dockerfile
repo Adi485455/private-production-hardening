@@ -1,8 +1,9 @@
 # Multi-stage CPU-only production image (python:3.12-slim)
-# Requirements compiled inside python:3.12-slim with:
-#   pip-compile --generate-hashes \
-#     --extra-index-url https://download.pytorch.org/whl/cpu \
-#     --output-file=requirements.lock pyproject.toml
+# Requirements compiled inside python:3.12-slim with uv (no mixed --extra-index-url):
+#   docker run --rm --platform linux/amd64 -v "$PWD:/app" -w /app python:3.12-slim bash -c \
+#     "pip install --quiet --no-cache-dir uv && \
+#      uv pip compile --python-version 3.12 --generate-hashes --torch-backend cpu \
+#      -o requirements.lock pyproject.toml"
 
 FROM python:3.12-slim AS builder
 
@@ -17,10 +18,10 @@ COPY pyproject.toml README.md requirements.lock ./
 COPY src ./src
 COPY scripts ./scripts
 
-RUN pip install --require-hashes --default-timeout=120 --retries 5 \
-        --extra-index-url https://download.pytorch.org/whl/cpu \
+RUN pip install --require-hashes --no-deps --default-timeout=120 --retries 5 \
         -r requirements.lock \
-    && pip install --no-deps -e .
+    && pip install --no-deps -e . \
+    && pip check
 
 FROM python:3.12-slim AS runtime
 
