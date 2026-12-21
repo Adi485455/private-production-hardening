@@ -141,6 +141,7 @@ def _candidate():
 
 
 def test_typesafe_adapter_maps_store_decision(monkeypatch):
+    pytest.importorskip("typesafe_sdk")
     response = _fake_response(action="STORE")
 
     monkeypatch.setattr(
@@ -157,6 +158,7 @@ def test_typesafe_adapter_maps_store_decision(monkeypatch):
 
 
 def test_typesafe_adapter_maps_supersede_and_requires_review(monkeypatch):
+    pytest.importorskip("typesafe_sdk")
     response = _fake_response(action="SUPERSEDE")
 
     monkeypatch.setattr(
@@ -172,6 +174,7 @@ def test_typesafe_adapter_maps_supersede_and_requires_review(monkeypatch):
 
 
 def test_typesafe_adapter_rejects_unknown_action(monkeypatch):
+    pytest.importorskip("typesafe_sdk")
     response = _fake_response(action="DELETE_EVERYTHING")
 
     monkeypatch.setattr(
@@ -187,6 +190,7 @@ def test_typesafe_adapter_rejects_unknown_action(monkeypatch):
 
 
 def test_typesafe_adapter_propagates_provider_errors(monkeypatch):
+    pytest.importorskip("typesafe_sdk")
     def create_client(**kwargs):
         return _FakeTypeSafeClient(
             error=RuntimeError("simulated provider failure"),
