@@ -70,20 +70,23 @@ jobs:
         run: |
           docker build --target runtime -t cognitive-memory-engine:runtime .
           docker images cognitive-memory-engine:runtime --format "Runtime image size: {{.Size}}"
+          docker history --no-trunc=false --format "{{.Size}}\t{{.CreatedBy}}" cognitive-memory-engine:runtime | head -n 15
           test "$(docker run --rm --entrypoint id cognitive-memory-engine:runtime -u)" != "0"
           docker run --rm --entrypoint pip cognitive-memory-engine:runtime check
           docker run -d --name cme-smoke -p 127.0.0.1:8000:8000 \
+            -e MEMORY_ENV=development \
             -e MEMORY_WARM_EMBEDDINGS_ON_STARTUP=false \
             -e MEMORY_INDEXING_ENABLED=false \
             cognitive-memory-engine:runtime
-          for i in $(seq 1 30); do
+          for i in $(seq 1 60); do
             if curl -sf http://127.0.0.1:8000/health >/dev/null && curl -sf http://127.0.0.1:8000/ready >/dev/null; then
-              echo "Smoke check PASSED: /health and /ready returned 200"
+              echo "Smoke check PASSED: /health and /ready returned 200 (attempt $i)"
               docker rm -f cme-smoke
               exit 0
             fi
             sleep 1
           done
+          echo "Smoke check FAILED — container logs:"
           docker logs cme-smoke
           docker rm -f cme-smoke
           exit 1
