@@ -321,6 +321,7 @@
   - `95e9fb6` — AST scan of `src/` found missing runtime deps in `pyproject.toml`: declared `cryptography`, `google-genai`, `groq`, `httpx`, `numpy` in `[project.dependencies]`, added `dev = ["pytest", "pip-audit"]` extra, kept `typesafe-sdk` optional, and added both a CI step and `test_all_src_imports.py` verifying every `src/` module imports cleanly without `typesafe_sdk`.
   - `56d9839` — Scoped `pytest.importorskip("typesafe_sdk")` inside the 4 `test_typesafe_adapter_*` tests in `tests/phase2/test_jev.py` (no assertions weakened).
   - `c388061` — Added separate `test` stage in `Dockerfile` (leaving `runtime` free of dev tools), added runtime smoke check (`/health`, `/ready`, non-root `id -u`, `pip check`, image size), added `test-host-typesafe` (`3.12`, `.[dev,typesafe]`), and updated `lock` job to compile + upload both `requirements.generated.lock` and `requirements-dev.generated.lock`.
+  - `a25c80f`, `008db31` — Copied `monitoring/` into Docker `test` stage (for `test_phase5_gap_pass.py`), installed hashed `requirements-dev.lock` (`--require-hashes --no-deps`) + `pip check`, and hardened runtime smoke step (`MEMORY_ENV=development`, 60s `/ready` retry, `docker logs` on failure, `docker history` layer sizes).
 
 ### Remaining Phases (Not Yet Started)
 - **Phase 6:** Performance & Scale (SLOs, load/soak tests, profiling, Dream pairwise candidate bounding, embedding LRU cache, scale-out path).
