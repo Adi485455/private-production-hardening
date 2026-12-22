@@ -1,0 +1,82 @@
+name: Lock Upgrade (non-gating)
+
+# Deliberate, scheduled dependency upgrade check.
+# Runs weekly and on manual dispatch; does NOT gate merges and does NOT push
+# commits automatically. Review the uploaded artifacts and diff per docs/OPERATIONS.md.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Every Monday at 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade-locks:
+    name: Upgrade & test locks (3.12, ${{ matrix.platform }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            artifact: upgraded-locks-linux-amd64
+            run_tests: true
+          - platform: linux/arm64
+            artifact: upgraded-locks-linux-arm64
+            run_tests: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Regenerate CPU-only locks with --upgrade
+        run: |
+          set -euo pipefail
+          NEW_LOCK_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "$NEW_LOCK_DATE" > LOCK_DATE.upgraded
+          echo "Upgrading locks with LOCK_DATE=$NEW_LOCK_DATE"
+          cp requirements.lock requirements.lock.orig
+          cp requirements-dev.lock requirements-dev.lock.orig
+          docker run --rm --platform ${{ matrix.platform }} \
+            -v "$PWD:/app" -w /app python:3.12-slim \
+            bash -c "set -euo pipefail && \
+              pip install --quiet --no-cache-dir uv && \
+              uv pip compile --python-version 3.12 --generate-hashes --upgrade \
+                --torch-backend cpu --exclude-newer '$NEW_LOCK_DATE' \
+                -o /app/requirements.lock pyproject.toml && \
+              uv pip compile --python-version 3.12 --generate-hashes --upgrade \
+                --torch-backend cpu --extra dev --exclude-newer '$NEW_LOCK_DATE' \
+                -o /app/requirements-dev.lock pyproject.toml"
+      - name: Check for accidental GPU packages (nvidia-* / cuda-*)
+        run: |
+          if grep -iE '^(nvidia-|cuda-)' requirements.lock requirements-dev.lock; then
+            echo "ERROR: GPU package detected in CPU-only lockfile!"
+            exit 1
+          fi
+          echo "OK: no nvidia-* or cuda-* packages in upgraded locks"
+      - name: Print version-only diff (excluding hashes)
+        run: |
+          echo "=== requirements.lock (versions only) ==="
+          diff -u requirements.lock.orig requirements.lock | grep -E '^[+-]' | grep -v -- '--hash=' || true
+          echo "=== requirements-dev.lock (versions only) ==="
+          diff -u requirements-dev.lock.orig requirements-dev.lock | grep -E '^[+-]' | grep -v -- '--hash=' || true
+      - name: Run full pytest suite in Docker test target against upgraded locks
+        if: matrix.run_tests
+        run: |
+          docker build --target test -t cognitive-memory-engine:test-upgrade .
+          docker run --rm cognitive-memory-engine:test-upgrade python -m pytest tests/ -q
+      - name: Audit upgraded requirements.lock with pip-audit
+        if: matrix.run_tests
+        run: |
+          pip install --no-cache-dir pip-audit
+          pip-audit --no-deps --disable-pip -r requirements.lock
+      - name: Upload upgraded lock artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            requirements.lock
+            requirements-dev.lock
+            LOCK_DATE.upgraded
