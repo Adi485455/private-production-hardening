@@ -101,6 +101,8 @@ jobs:
           docker build --target runtime -t cognitive-memory-engine:runtime .
           docker images cognitive-memory-engine:runtime --format "Runtime image size: {{.Size}}"
           docker history --no-trunc=false --format "{{.Size}}\t{{.CreatedBy}}" cognitive-memory-engine:runtime | head -n 15
+          echo "=== 25 largest directories in /opt/venv/lib/python3.12/site-packages ==="
+          docker run --rm --entrypoint sh cognitive-memory-engine:runtime -c "du -sh /opt/venv/lib/python3.12/site-packages/* | sort -h | tail -25"
 
           echo "Checking non-root user, pip check, package data, and absence of dev/repo files..."
           test "$(docker run --rm --entrypoint id cognitive-memory-engine:runtime -u)" != "0"
