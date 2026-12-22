@@ -1,0 +1,11 @@
+groups:
+  - name: cognitive_memory_engine_ci_test
+    rules:
+      # Test-only override with shortened evaluation window so CI can verify
+      # RetrievalModeDegraded fires and resolves live without modifying alerts.yml.
+      - alert: RetrievalModeDegraded
+        expr: sum(rate(retrieval_mode_total{mode!="hybrid"}[30s])) / clamp_min(sum(rate(retrieval_mode_total[30s])), 0.001) > 0.25
+        for: 0s
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 25% of retrievals are degraded (non-hybrid)"

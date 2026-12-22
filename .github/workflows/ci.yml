@@ -290,3 +290,32 @@ jobs:
             -v "$PWD/monitoring:/monitoring:ro" \
             prom/prometheus:latest \
             check rules /monitoring/alerts.yml
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/monitoring:/monitoring:ro" \
+            prom/prometheus:latest \
+            check rules /monitoring/alerts.ci-test.yml
+
+  compose-smoke:
+    name: Live Compose stack smoke (hybrid -> Qdrant stop -> alert fire -> recover)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bring up full Compose stack and run scripts/stack_smoke.sh
+        run: |
+          set -euo pipefail
+          SMOKE_API_KEY="$(openssl rand -hex 24)"
+          SMOKE_METRICS_TOKEN="$(openssl rand -hex 24)"
+          echo "::add-mask::$SMOKE_API_KEY"
+          echo "::add-mask::$SMOKE_METRICS_TOKEN"
+          export SMOKE_API_KEY SMOKE_METRICS_TOKEN
+          printf "%s" "$SMOKE_METRICS_TOKEN" > .ci_metrics_token
+          cleanup() {
+            docker compose -f compose.yaml -f compose.ci-test.yaml down -v >/dev/null 2>&1 || true
+            rm -f .ci_metrics_token
+          }
+          trap cleanup EXIT
+          docker compose -f compose.yaml -f compose.ci-test.yaml up -d --build
+          if ! bash scripts/stack_smoke.sh; then
+            docker compose -f compose.yaml -f compose.ci-test.yaml logs --no-color --tail=150 || true
+            exit 1
+          fi

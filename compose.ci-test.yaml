@@ -1,0 +1,17 @@
+# Test-only Compose override for CI live stack smoke verification.
+# Production compose.yaml and monitoring/alerts.yml remain untouched.
+services:
+  api:
+    environment:
+      MEMORY_ENV: development
+      MEMORY_API_KEYS: "${SMOKE_API_KEY}"
+      MEMORY_METRICS_TOKEN: "${SMOKE_METRICS_TOKEN}"
+      MEMORY_CHAT_PROVIDER: gemini
+      GEMINI_API_KEY: ""
+      MEMORY_WARM_EMBEDDINGS_ON_STARTUP: "true"
+
+  prometheus:
+    volumes:
+      - ./monitoring/prometheus.ci-test.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.ci-test.yml:/etc/prometheus/alerts.ci-test.yml:ro
+      - ./.ci_metrics_token:/etc/prometheus/metrics_token:ro
