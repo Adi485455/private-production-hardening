@@ -6,3 +6,5 @@ tests/phase6/test_prod_metrics_validation.py:generic-api-key:12
 tests/phase6/test_prod_metrics_validation.py:generic-api-key:13
 tests/phase6/test_final_security_verifications.py:generic-api-key:24
 tests/phase6/test_final_security_verifications.py:generic-api-key:38
+45654a0ed3e30a7aabed89f5133d4c8c59bf9ba0:.github/workflows/ci.yml:curl-auth-header:165
+45654a0ed3e30a7aabed89f5133d4c8c59bf9ba0:.github/workflows/ci.yml:curl-auth-header:176
