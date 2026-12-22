@@ -56,6 +56,11 @@ def test_alerts_and_grafana_metrics_are_all_emitted_and_labels_bounded(tmp_path:
         assert r2.status_code == 200
         assert r2.headers["X-Request-ID"] != "bad id with spaces"
 
+        # Hit 404 and malformed paths containing UUIDs/tenant ids -> must collapse to "unmatched"
+        fake_uuid = "550e8400-e29b-41d4-a716-446655440000"
+        assert client.get(f"/v1/unknown/{fake_uuid}/tenant-secret-xyz").status_code == 404
+        assert client.get(f"/malformed-{fake_uuid}").status_code == 404
+
         # Invalid metrics token rejected (403 when auth off, 401 when auth on)
         assert client.get("/metrics", headers={"X-Metrics-Token": "wrong"}).status_code in {401, 403}
 
@@ -77,7 +82,10 @@ def test_alerts_and_grafana_metrics_are_all_emitted_and_labels_bounded(tmp_path:
 
         # Confirm zero UUIDs, canary content, or raw tenant IDs inside /metrics
         assert "CANARY_METRIC_LEAK_CHECK" not in body
+        assert "tenant-secret-xyz" not in body
+        assert fake_uuid not in body
         assert _UUID_RE.search(body) is None
+        assert 'route="unmatched"' in body
 
         # Every metric referenced in alerts.yml and grafana-dashboard.json must exist in /metrics
         expected_metrics = {
@@ -118,3 +126,40 @@ def test_tombstone_log_hash_chain_and_tamper_detection(tmp_path: Path) -> None:
     lines[0] = json.dumps(tampered, sort_keys=True)
     log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     assert tl.verify_chain() is False
+
+
+def test_supersede_experience_endpoint_returns_503_when_index_queue_full(tmp_path: Path, monkeypatch) -> None:
+    from memory_engine.api.dependencies import get_memory_orchestrator
+    from memory_engine.api.orchestrator import MemoryOrchestrator
+
+    monkeypatch.setenv("MEMORY_INDEX_SYNC_MAX_QUEUE_DEPTH", "1")
+    monkeypatch.delenv("MEMORY_API_KEYS", raising=False)
+    get_rate_limiter().reset()
+
+    repo = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
+    ev = EvidenceRegistry(tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo)
+    svc = PersistentMemoryService(repo)
+    orch = MemoryOrchestrator(memory_service=svc, evidence_registry=ev)
+    app.dependency_overrides[get_memory_service] = lambda: svc
+    app.dependency_overrides[get_evidence_registry] = lambda: ev
+    app.dependency_overrides[get_memory_orchestrator] = lambda: orch
+    try:
+        client = TestClient(app)
+        # First write creates a pending index_sync_job, filling queue depth to 1
+        r1 = client.post(
+            "/v1/memories",
+            json={"content": "I prefer Python.", "source": "chat", "scope": "user"},
+        )
+        assert r1.status_code == 201
+        assert repo.pending_index_sync_count() >= 1
+
+        # Supersede-capable experience endpoint must fail fast with 503 + Retry-After
+        r2 = client.post(
+            "/v1/experiences",
+            json={"content": "I now prefer Rust.", "source": "chat", "scope": "user"},
+        )
+        assert r2.status_code == 503
+        assert r2.json()["error_code"] == "index_queue_full"
+        assert "Retry-After" in r2.headers
+    finally:
+        app.dependency_overrides.clear()

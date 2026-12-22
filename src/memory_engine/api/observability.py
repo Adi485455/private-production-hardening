@@ -136,7 +136,7 @@ METRICS = MetricsRegistry()
 def route_template(request: Request) -> str:
     route = request.scope.get("route")
     path = getattr(route, "path", None)
-    return path if isinstance(path, str) else request.url.path
+    return path if isinstance(path, str) else "unmatched"
 
 
 def authorize_metrics_request(request: Request) -> bool:

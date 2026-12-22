@@ -910,6 +910,13 @@ def process_experience(
 ) -> OrchestrationResponse:
     """Evaluate an experience and store it when safe."""
     tenant_id = getattr(raw_request.state, "tenant_id", "default")
+    pending_fn = getattr(orchestrator.memory_service.repository, "pending_index_sync_count", None)
+    if pending_fn is not None and pending_fn() >= configured_index_sync_max_queue_depth():
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Index sync queue full; retry later", "error_code": "index_queue_full"},
+            headers={"Retry-After": "5"},
+        )
 
     try:
         result = orchestrator.process(
