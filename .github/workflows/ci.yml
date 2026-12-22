@@ -118,9 +118,11 @@ jobs:
           echo "Starting runtime container with read-only rootfs and writable data volume..."
           # MEMORY_ENV=development is used so production secret validation (e.g.
           # MEMORY_KEY_PEPPER / MEMORY_METRICS_TOKEN) does not block boot; auth is
-          # still exercised with a throwaway MEMORY_API_KEYS value.
+          # still exercised with an ephemeral MEMORY_API_KEYS value generated at runtime.
           # MEMORY_WARM_EMBEDDINGS_ON_STARTUP stays true so startup proves the
           # pinned model loads offline from /app/.hf_cache as appuser under --read-only.
+          SMOKE_KEY=$(openssl rand -hex 24)
+          echo "::add-mask::$SMOKE_KEY"
           cleanup() {
             docker rm -f cme-smoke >/dev/null 2>&1 || true
             docker volume rm cme-smoke-data >/dev/null 2>&1 || true
@@ -133,7 +135,7 @@ jobs:
             -v cme-smoke-data:/app/.memory_data \
             -p 127.0.0.1:8000:8000 \
             -e MEMORY_ENV=development \
-            -e MEMORY_API_KEYS=smoke-throwaway-key-123456 \
+            -e MEMORY_API_KEYS="$SMOKE_KEY" \
             -e MEMORY_INDEXING_ENABLED=false \
             cognitive-memory-engine:runtime
 
@@ -165,7 +167,7 @@ jobs:
           POST_STATUS="$(curl -s -o /tmp/smoke_post.json -w "%{http_code}" \
             -X POST http://127.0.0.1:8000/v1/memories \
             -H "Content-Type: application/json" \
-            -H "X-API-Key: smoke-throwaway-key-123456" \
+            -H "X-API-Key: $SMOKE_KEY" \
             -d '{"content":"smoke check memory","source":"smoke-test","scope":"user"}')"
           if [ "$POST_STATUS" != "201" ]; then
             echo "ERROR: POST /v1/memories returned HTTP $POST_STATUS:"
@@ -173,7 +175,7 @@ jobs:
             docker logs cme-smoke
             exit 1
           fi
-          GET_BODY="$(curl -sf -H "X-API-Key: smoke-throwaway-key-123456" http://127.0.0.1:8000/v1/memories)"
+          GET_BODY="$(curl -sf -H "X-API-Key: $SMOKE_KEY" http://127.0.0.1:8000/v1/memories)"
           echo "$GET_BODY" | grep -q "smoke check memory" || {
             echo "ERROR: created memory not returned by GET /v1/memories: $GET_BODY"
             docker logs cme-smoke
