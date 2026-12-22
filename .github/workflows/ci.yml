@@ -199,6 +199,8 @@ jobs:
           }
           echo "OK: authenticated write + retrieve roundtrip passed"
           echo "Runtime smoke check PASSED"
+      - name: Production-mode smoke (MEMORY_ENV=production fail-fast, /docs off, /metrics token, headers, 413)
+        run: bash scripts/prod_smoke.sh cognitive-memory-engine:runtime
 
   test-host:
     name: Host pytest base install (${{ matrix.python-version }})
