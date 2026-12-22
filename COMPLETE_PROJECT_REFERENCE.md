@@ -339,6 +339,7 @@
   - `9aa1458` — Updated `scripts/restore_drill.py` to return exact `seeded_memories`, `concurrent_writes_total`, `concurrent_writes_in_backup`, `erased_memories`, and `remaining_memories`, enforcing `remaining == seeded + concurrent_writes_in_backup - erased`; updated `test_backup_and_restore_drill.py` and `test_tombstone_crash_and_real_drill.py` (no hardcoded `1` constant).
   - `053e9c6` — Added `scripts/gen_ci_alerts.py` generating `monitoring/alerts.ci-test.yml` from `monitoring/alerts.yml` (only `for:` durations differ), enforced `--check` in CI `promtool` job, updated `scripts/stack_smoke.sh` recovery loop for the 10m production rate window, and pinned all image tags in `compose.yaml` (`falkordb:v4.4.1`, `qdrant:v1.13.4`, `prom/prometheus:v3.2.1`, `grafana:11.5.2`) and `ci.yml` (`prom/prometheus:v3.2.1`).
   - `31be123` — Added `du -sh /opt/venv/lib/python3.12/site-packages/* | sort -h | tail -25` step in CI `test-container` runtime check.
+  - Updated marker line in `.github/workflows/ci.yml` to `=== SITE-PACKAGES SIZES ===` for easy log grep.
 
 ### Remaining Phases (Not Yet Started)
 - **Phase 6:** Performance & Scale (SLOs, load/soak tests, profiling, Dream pairwise candidate bounding, embedding LRU cache, scale-out path).
