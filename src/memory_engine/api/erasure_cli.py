@@ -21,7 +21,18 @@ def replay_erasures_from_file(
     repo = SQLiteMemoryRepository(db_path)
     svc = PersistentMemoryService(repo)
     obj_store = ObjectStore(objects_dir) if objects_dir and objects_dir.exists() else None
-    tombstones = json.loads(tombstones_file.read_text(encoding="utf-8"))
+    raw_text = tombstones_file.read_text(encoding="utf-8").strip()
+    if not raw_text:
+        return 0
+    if tombstones_file.suffix == ".jsonl" or not raw_text.startswith("["):
+        from memory_engine.storage.tombstone_log import TombstoneLog
+
+        tl = TombstoneLog(tombstones_file)
+        if not tl.verify_chain():
+            raise RuntimeError(f"Tombstone log hash chain verification failed: {tombstones_file}")
+        tombstones = tl.read_all()
+    else:
+        tombstones = json.loads(raw_text)
     applied = 0
     for ts in tombstones:
         scope_type = ts.get("scope_type")

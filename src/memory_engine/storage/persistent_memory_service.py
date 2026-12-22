@@ -367,6 +367,16 @@ class PersistentMemoryService:
                 continue
         return False
 
+    def _get_tombstone_log(self):
+        """Return TombstoneLog alongside the SQLite DB, if file-backed."""
+        db_path = getattr(self.repository, "database_path", None) or getattr(self.repository, "db_path", None)
+        if not db_path or str(db_path) == ":memory:":
+            return None
+        from pathlib import Path
+        from memory_engine.storage.tombstone_log import TombstoneLog
+
+        return TombstoneLog(Path(db_path).parent / "tombstones.jsonl")
+
     def erase_memory(
         self,
         memory_id: MemoryId,
@@ -377,10 +387,24 @@ class PersistentMemoryService:
         object_store=None,
         reason: str = "user_request",
         cascade: bool = False,
+        tombstone_log=None,
     ) -> dict:
         """Durable audited hard-erasure of one memory across all stores."""
         if not self._sqlite_mode:
             raise RuntimeError("Hard erasure requires SQLiteMemoryRepository")
+        from uuid import uuid4
+
+        tl = tombstone_log if tombstone_log is not None else (
+            None if actor_key_id == "replay-erasures" else self._get_tombstone_log()
+        )
+        if tl is not None:
+            tl.append(
+                tombstone_id=f"ts_pre_{uuid4().hex}",
+                scope_type="memory",
+                target_id=str(memory_id),
+                target_tenant_id=tenant_id,
+                reason=reason,
+            )
         with self._lock:
             result = self.repository.erase_memory(
                 str(memory_id),
@@ -458,10 +482,24 @@ class PersistentMemoryService:
         actor_tenant_id: str = "default",
         object_store=None,
         dream_queue=None,
+        tombstone_log=None,
     ) -> dict:
         """Durable audited hard-erasure of all data for tenant_id across every store."""
         if not self._sqlite_mode:
             raise RuntimeError("Hard erasure requires SQLiteMemoryRepository")
+        from uuid import uuid4
+
+        tl = tombstone_log if tombstone_log is not None else (
+            None if actor_key_id == "replay-erasures" else self._get_tombstone_log()
+        )
+        if tl is not None:
+            tl.append(
+                tombstone_id=f"ts_pre_{uuid4().hex}",
+                scope_type="tenant",
+                target_id=tenant_id,
+                target_tenant_id=tenant_id,
+                reason="tenant_erasure",
+            )
         with self._lock:
             result = self.repository.erase_tenant(
                 tenant_id,
