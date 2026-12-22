@@ -135,13 +135,15 @@ sys.exit(0 if d.get('retrieval_mode') == 'hybrid' else 1)
 done
 [ "$RECOVERED" = "1" ]
 
-# Keep sending healthy hybrid retrievals so the 30s rate window flips back below 0.25
+# Keep sending batches of healthy hybrid retrievals so the 10m rate window drops below 0.25
 RESOLVED=0
 for i in $(seq 1 30); do
-  curl -sf -X POST "${API_URL}/v1/memories/retrieve" \
-    -H "Content-Type: application/json" \
-    -H "X-API-Key: ${SMOKE_API_KEY}" \
-    -d '{"query":"Rust distributed systems","scope":"user","limit":5}' >/dev/null || true
+  for _ in 1 2 3 4 5; do
+    curl -sf -X POST "${API_URL}/v1/memories/retrieve" \
+      -H "Content-Type: application/json" \
+      -H "X-API-Key: ${SMOKE_API_KEY}" \
+      -d '{"query":"Rust distributed systems","scope":"user","limit":5}' >/dev/null || true
+  done
   if curl -sf "${PROM_URL}/api/v1/alerts" | python3 -c "
 import json, sys
 alerts = json.load(sys.stdin).get('data', {}).get('alerts', [])

@@ -1,6 +1,6 @@
 services:
   falkordb:
-    image: falkordb/falkordb:latest
+    image: falkordb/falkordb:v4.4.1
     container_name: cognitive-memory-falkordb
     restart: unless-stopped
     ports:
@@ -10,7 +10,7 @@ services:
       - falkordb_data:/var/lib/falkordb/data
 
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:v1.13.4
     container_name: cognitive-memory-qdrant
     restart: unless-stopped
     ports:
@@ -41,7 +41,7 @@ services:
       - memory_data:/app/.memory_data
 
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v3.2.1
     container_name: cognitive-memory-prometheus
     restart: unless-stopped
     volumes:
@@ -51,7 +51,7 @@ services:
       - "127.0.0.1:9090:9090"
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:11.5.2
     container_name: cognitive-memory-grafana
     restart: unless-stopped
     depends_on:

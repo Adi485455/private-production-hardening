@@ -286,15 +286,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify alerts.ci-test.yml differs from alerts.yml only in 'for:' durations
+        run: |
+          pip install --quiet pyyaml
+          python scripts/gen_ci_alerts.py --check
       - name: Run promtool check rules
         run: |
           docker run --rm --entrypoint promtool \
             -v "$PWD/monitoring:/monitoring:ro" \
-            prom/prometheus:latest \
+            prom/prometheus:v3.2.1 \
             check rules /monitoring/alerts.yml
           docker run --rm --entrypoint promtool \
             -v "$PWD/monitoring:/monitoring:ro" \
-            prom/prometheus:latest \
+            prom/prometheus:v3.2.1 \
             check rules /monitoring/alerts.ci-test.yml
 
   compose-smoke:
