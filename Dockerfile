@@ -76,4 +76,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"
 
-CMD ["uvicorn", "memory_engine.api.app:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "15"]
+CMD ["python", "-m", "memory_engine.api.entrypoint", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "15"]

@@ -23,6 +23,11 @@ services:
     build: .
     container_name: cognitive-memory-api
     restart: unless-stopped
+    # Single API process per data dir (enforced via flock on .memory_data/.api.lock).
+    # Rolling deploys MUST use stop-first ordering so the old instance releases the lock.
+    deploy:
+      update_config:
+        order: stop-first
     stop_grace_period: 25s
     depends_on:
       - falkordb

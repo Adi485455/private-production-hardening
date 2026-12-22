@@ -81,3 +81,11 @@ Check specifically for:
    ```
 4. **CPU-only torch pin:** confirm `torch==...+cpu` is still pinned (not the default PyPI CUDA build).
 5. **Security:** run `pip-audit --no-deps --disable-pip -r requirements.lock` before opening the PR.
+
+## Single-Process Guard (`.api.lock`)
+
+Because `MetricsRegistry`, `RateLimiter`, and background workers live in-process, the API acquires an exclusive non-blocking `flock` on `<MEMORY_DATA_DIR>/.api.lock` at startup and refuses to start if another API process holds it.
+
+- **Entrypoint validation:** `python -m memory_engine.api.entrypoint` validates `WEB_CONCURRENCY`/`UVICORN_WORKERS` and production secrets *before* starting uvicorn so the container exits `1` (uvicorn's multiprocessing supervisor otherwise exits `0` when child workers fail startup).
+- **Network filesystem caveat:** `flock` is not reliable on NFS/SMB/EFS; run `MEMORY_DATA_DIR` on local POSIX storage.
+- **Rolling deploys:** always use **stop-first** ordering so the previous instance releases `.api.lock` before the replacement starts.

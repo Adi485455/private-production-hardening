@@ -127,6 +127,12 @@ async def lifespan(app: FastAPI):
     app.state.shutting_down = False
     app.state.in_flight = 0
     app.state.embedding_status = "not_warmed"
+    data_dir = Path(os.environ.get("MEMORY_DATA_DIR", ".memory_data")).resolve()
+    validate_production_secrets(str(data_dir / "memories.sqlite3"))
+    from memory_engine.api.process_lock import SingleProcessLock
+
+    process_lock = SingleProcessLock(data_dir)
+    process_lock.acquire()
     warm_default = "true" if configured_memory_env() == "production" else "false"
     if os.getenv("MEMORY_WARM_EMBEDDINGS_ON_STARTUP", warm_default).strip().lower() in {"1", "true", "yes", "on"}:
         try:
@@ -136,8 +142,6 @@ async def lifespan(app: FastAPI):
             app.state.embedding_status = "loaded"
         except Exception as exc:
             app.state.embedding_status = f"degraded:{type(exc).__name__}"
-    data_dir = Path(os.environ.get("MEMORY_DATA_DIR", ".memory_data")).resolve()
-    validate_production_secrets(str(data_dir / "memories.sqlite3"))
     try:
         ev_reg = get_evidence_registry()
         dream_orch_startup = get_dream_orchestrator()
@@ -186,6 +190,7 @@ async def lifespan(app: FastAPI):
             dream_worker.stop()
         if worker is not None:
             worker.stop()
+        process_lock.release()
         app.state.shutting_down = False
 
 
