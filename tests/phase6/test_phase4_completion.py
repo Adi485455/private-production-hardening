@@ -172,7 +172,9 @@ def _free_port() -> int:
 
 
 def test_real_sigterm_graceful_shutdown(tmp_path: Path) -> None:
-    port = _free_port()
+    from ._server_helpers import free_port, stop_server, wait_for_server_health
+
+    port = free_port()
     env = os.environ.copy()
     env["MEMORY_DATA_DIR"] = str(tmp_path / "data")
     env["MEMORY_INDEXING_ENABLED"] = "false"
@@ -182,30 +184,15 @@ def test_real_sigterm_graceful_shutdown(tmp_path: Path) -> None:
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "memory_engine.api.app:app", "--host", "127.0.0.1", "--port", str(port)],
         env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
     )
     try:
-        # Wait until /ready responds 200
-        import urllib.request
-
-        ready = False
-        for _ in range(100):
-            if proc.poll() is not None:
-                break
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/ready", timeout=1) as resp:
-                    if resp.status == 200:
-                        ready = True
-                        break
-            except Exception:
-                time.sleep(0.1)
-        assert ready, "uvicorn server never became ready"
+        wait_for_server_health(port, proc, path="/health")
 
         proc.send_signal(signal.SIGTERM)
         exit_code = proc.wait(timeout=10)
         assert exit_code in (0, -signal.SIGTERM)
     finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait(timeout=5)
+        stop_server(proc)
