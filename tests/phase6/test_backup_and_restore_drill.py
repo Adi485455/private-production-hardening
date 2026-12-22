@@ -17,5 +17,15 @@ def test_restore_drill_verifies_checksum_integrity_and_no_erased_reappearance(tm
     assert result["status"] == "ok"
     assert result["checksum_verified"] is True
     assert result["integrity_check"] == "ok"
+    assert result["encrypted_backup_verified"] is True
+    assert result["tombstone_chain_verified"] is True
+    assert result["revoked_key_stays_revoked"] is True
+    assert result["erased_absent_everywhere"] is True
     assert result["replayed_tombstones"] == 1
-    assert result["remaining_memories"] == 1
+    assert result["replayed_revocations"] == 1
+    assert result["seeded_memories"] >= 1000
+    assert result["remaining_memories"] == (
+        result["seeded_memories"]
+        + result["concurrent_writes_in_backup"]
+        - result["erased_memories"]
+    )

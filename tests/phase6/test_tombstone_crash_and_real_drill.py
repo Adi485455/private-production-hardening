@@ -79,7 +79,12 @@ def test_full_restore_drill_runs_end_to_end(tmp_path: Path) -> None:
     assert proc.returncode == 0, f"restore_drill failed:\nSTDOUT: {proc.stdout}\nSTDERR: {proc.stderr}"
     payload = json.loads(proc.stdout)
     assert payload["status"] == "ok"
-    assert payload["memories_seeded"] >= 1000
+    assert payload["seeded_memories"] >= 1000
+    assert payload["remaining_memories"] == (
+        payload["seeded_memories"]
+        + payload["concurrent_writes_in_backup"]
+        - payload["erased_memories"]
+    )
     assert payload["encrypted_backup_verified"] is True
     assert payload["tombstone_chain_verified"] is True
     assert payload["revoked_key_stays_revoked"] is True

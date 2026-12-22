@@ -296,11 +296,20 @@ def run_restore_drill(work_dir: Path | None = None, *, seed_count: int = 1005) -
             reconciled_graph.upsert_memory(mem)
 
         # 8. Assert erased ID & secret absent everywhere: SQLite, objects, vectors, graph, dream DB, export
-        remaining_ids = {str(m.memory_id) for m in restored_repo.list_memories()}
+        restored_memories = list(restored_repo.list_memories())
+        remaining_ids = {str(m.memory_id) for m in restored_memories}
+        concurrent_writes_in_backup = sum(
+            1 for m in restored_memories if m.content.startswith("concurrent writer memory #")
+        )
+        seeded_memories = seed_count + 1  # seed_count for tenant_keep + 1 for tenant_erase
+        erased_memories = 1
+        assert len(remaining_ids) == seeded_memories + concurrent_writes_in_backup - erased_memories, (
+            f"Count mismatch: remaining={len(remaining_ids)}, seeded={seeded_memories}, "
+            f"concurrent_in_backup={concurrent_writes_in_backup}, erased={erased_memories}"
+        )
         if str(erase_mem.memory_id) in remaining_ids:
             raise AssertionError("ERASED MEMORY REAPPEARED AFTER RESTORE!")
         assert keep_ids[0] in remaining_ids
-        assert len(remaining_ids) >= seed_count
         assert not (restore_dir / "objects" / "tenant_erase").exists()
         assert str(erase_mem.memory_id) not in reconciled_vectors
         assert not reconciled_graph.has_node(str(erase_mem.memory_id)) if hasattr(reconciled_graph, "has_node") else True
@@ -308,7 +317,7 @@ def run_restore_drill(work_dir: Path | None = None, *, seed_count: int = 1005) -
         _assert_absent_in_sqlite(restored_dream_db, "tenant_erase")
 
         # Export check
-        export_blob = json.dumps([m.content for m in restored_repo.list_memories()])
+        export_blob = json.dumps([m.content for m in restored_memories])
         assert "DRILL_ERASED_SECRET_001" not in export_blob
 
         # Revoked key must stay revoked after restore
@@ -317,8 +326,10 @@ def run_restore_drill(work_dir: Path | None = None, *, seed_count: int = 1005) -
 
         return {
             "status": "ok",
-            "memories_seeded": seed_count,
-            "concurrent_writes_during_backup": writer_count,
+            "seeded_memories": seeded_memories,
+            "concurrent_writes_total": writer_count,
+            "concurrent_writes_in_backup": concurrent_writes_in_backup,
+            "erased_memories": erased_memories,
             "encrypted_backup_verified": True,
             "checksum_verified": True,
             "integrity_check": "ok",
