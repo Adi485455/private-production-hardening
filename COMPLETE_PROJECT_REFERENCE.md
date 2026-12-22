@@ -338,8 +338,11 @@
   - **CI Run `51026156509` Fix Pass (`compose-smoke` passed live in CI):**
   - `9aa1458` — Updated `scripts/restore_drill.py` to return exact `seeded_memories`, `concurrent_writes_total`, `concurrent_writes_in_backup`, `erased_memories`, and `remaining_memories`, enforcing `remaining == seeded + concurrent_writes_in_backup - erased`; updated `test_backup_and_restore_drill.py` and `test_tombstone_crash_and_real_drill.py` (no hardcoded `1` constant).
   - `053e9c6` — Added `scripts/gen_ci_alerts.py` generating `monitoring/alerts.ci-test.yml` from `monitoring/alerts.yml` (only `for:` durations differ), enforced `--check` in CI `promtool` job, updated `scripts/stack_smoke.sh` recovery loop for the 10m production rate window, and pinned all image tags in `compose.yaml` (`falkordb:v4.4.1`, `qdrant:v1.13.4`, `prom/prometheus:v3.2.1`, `grafana:11.5.2`) and `ci.yml` (`prom/prometheus:v3.2.1`).
-  - `31be123` — Added `du -sh /opt/venv/lib/python3.12/site-packages/* | sort -h | tail -25` step in CI `test-container` runtime check.
-  - Updated marker line in `.github/workflows/ci.yml` to `=== SITE-PACKAGES SIZES ===` for easy log grep.
+  - `4da45d6` — Updated marker line in `.github/workflows/ci.yml` to `=== SITE-PACKAGES SIZES ===` for easy log grep.
+  - **CI Run `51036586258` Fix Pass (9/10 green; `WEB_CONCURRENCY=2` root-caused):**
+  - `a8b8f50` — Root-caused `WEB_CONCURRENCY=2` exiting `0`: child workers raised `RuntimeError`, but uvicorn's multiprocessing supervisor exits `0` after stopping the parent. Added `src/memory_engine/api/entrypoint.py` (validates `WEB_CONCURRENCY`/`UVICORN_WORKERS` & production secrets before spawning uvicorn so the container exits `1`), added `SingleProcessLock` (`fcntl.flock` on `<data_dir>/.api.lock`) in `lifespan`, moved `validate_production_secrets()` before embedding warmup, updated `Dockerfile` `CMD`, documented `flock` limits & `stop-first` rolling deploys in `compose.yaml` and `docs/OPERATIONS.md`, and added `tests/phase6/test_single_process_lock.py`.
+  - `665a7e7` — Updated `scripts/prod_smoke.sh` to run ALL checks without aborting at the first failure, print `PASS:`/`FAIL:` per check, and exit non-zero listing failures.
+  - `800a8c4` — Hardened `test_real_sigterm_graceful_shutdown` and `test_sigterm_allows_in_flight_request_to_finish_200` using shared `tests/phase6/_server_helpers.py` (port `0`, 60s env-configurable `/health` poll, captured stdout/stderr, pipe cleanup).
 
 ### Remaining Phases (Not Yet Started)
 - **Phase 6:** Performance & Scale (SLOs, load/soak tests, profiling, Dream pairwise candidate bounding, embedding LRU cache, scale-out path).
