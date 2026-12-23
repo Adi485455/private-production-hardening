@@ -343,6 +343,12 @@
   - `a8b8f50` — Root-caused `WEB_CONCURRENCY=2` exiting `0`: child workers raised `RuntimeError`, but uvicorn's multiprocessing supervisor exits `0` after stopping the parent. Added `src/memory_engine/api/entrypoint.py` (validates `WEB_CONCURRENCY`/`UVICORN_WORKERS` & production secrets before spawning uvicorn so the container exits `1`), added `SingleProcessLock` (`fcntl.flock` on `<data_dir>/.api.lock`) in `lifespan`, moved `validate_production_secrets()` before embedding warmup, updated `Dockerfile` `CMD`, documented `flock` limits & `stop-first` rolling deploys in `compose.yaml` and `docs/OPERATIONS.md`, and added `tests/phase6/test_single_process_lock.py`.
   - `665a7e7` — Updated `scripts/prod_smoke.sh` to run ALL checks without aborting at the first failure, print `PASS:`/`FAIL:` per check, and exit non-zero listing failures.
   - `800a8c4` — Hardened `test_real_sigterm_graceful_shutdown` and `test_sigterm_allows_in_flight_request_to_finish_200` using shared `tests/phase6/_server_helpers.py` (port `0`, 60s env-configurable `/health` poll, captured stdout/stderr, pipe cleanup).
+  - **Phase 6: Performance & Scale (after green CI tag `v0.1.0-rc2`):**
+  - `0a3e21d` — Added `tests/load/` (`seed.py` bulk SQLite seeder for 10k/100k/1M memories across Zipf-skewed tenants, `locustfile.py` 60/30/10 workload, `run_benchmark.py` zero-dependency embedded/HTTP runner, `README.md`).
+  - `834c99f` — Fixed `seed.py` schema/UUIDs, recorded 10k-memory baseline (`docs/load_baseline.json`: seed `45,596.7 rows/s`, ingest `p50=29.2ms / p95=40.77ms`, chat `p50=18.28ms / p95=27.49ms`, `list_memories(all)` `226.15ms` `cProfile`), and wrote `docs/SLOS.md`.
+  - `c7a466e` — Added thread-safe SHA-256 content-hash LRU cache (`MEMORY_EMBEDDING_CACHE_SIZE`, default `4096`) to `EmbeddingService.embed()` and `embed_batch()`, reducing simulated repeated-query time from `527.2ms` (`200` calls) to `13.4ms` (`5` calls, `39.3x`); added `tests/phase6/test_embedding_lru_cache.py`.
+  - `d4df843` — Added `docs/CAPACITY_AND_SCALE.md` (single-node 4 vCPU / 16 GB capacity model, saturation analysis, scale-out plan, and 9 required Postgres contract tests).
+  - `aef44e2` — Added gating 60s `load-smoke` job to `.github/workflows/ci.yml` (`<=1%` error rate, `<=500ms` p95) and non-gating scheduled/dispatch `.github/workflows/load-soak.yml` (60m soak).
 
 ### Remaining Phases (Not Yet Started)
 - **Phase 6:** Performance & Scale (SLOs, load/soak tests, profiling, Dream pairwise candidate bounding, embedding LRU cache, scale-out path).
