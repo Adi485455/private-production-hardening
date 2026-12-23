@@ -330,3 +330,54 @@ jobs:
             docker compose -f compose.yaml -f compose.ci-test.yaml logs --no-color --tail=150 || true
             exit 1
           fi
+
+  load-smoke:
+    name: 60s PR load smoke (Compose stack, error rate <=1%, p95 <=500ms)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install httpx for HTTP load runner
+        run: pip install --quiet httpx
+      - name: Bring up Compose stack, run 60s load smoke, upload artifact
+        run: |
+          set -euo pipefail
+          SMOKE_API_KEY="$(openssl rand -hex 24)"
+          SMOKE_METRICS_TOKEN="$(openssl rand -hex 24)"
+          echo "::add-mask::$SMOKE_API_KEY"
+          echo "::add-mask::$SMOKE_METRICS_TOKEN"
+          export SMOKE_API_KEY SMOKE_METRICS_TOKEN
+          printf "%s" "$SMOKE_METRICS_TOKEN" > .ci_metrics_token
+          cleanup() {
+            docker compose -f compose.yaml -f compose.ci-test.yaml down -v >/dev/null 2>&1 || true
+            rm -f .ci_metrics_token /tmp/load_smoke_keys.json
+          }
+          trap cleanup EXIT
+          docker compose -f compose.yaml -f compose.ci-test.yaml up -d --build
+          for i in $(seq 1 90); do
+            if curl -sf http://127.0.0.1:8000/ready >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          python -c "import json, os; open('/tmp/load_smoke_keys.json','w').write(json.dumps([{'tenant_id':'smoke','api_key':os.environ['SMOKE_API_KEY']}]))"
+          # Pre-seed 5 memories for hybrid retrieval
+          for idx in 1 2 3 4 5; do
+            curl -sf -X POST http://127.0.0.1:8000/v1/memories \
+              -H "Content-Type: application/json" \
+              -H "X-API-Key: ${SMOKE_API_KEY}" \
+              -d "{\"content\":\"seed ${idx}: distributed systems consensus rust async\",\"source\":\"load-smoke\",\"scope\":\"user\"}" >/dev/null
+          done
+          sleep 3
+          python -m tests.load.run_benchmark \
+            --mode smoke --duration 60 --workers 4 \
+            --url http://127.0.0.1:8000 --keys-file /tmp/load_smoke_keys.json \
+            --max-error-rate 0.01 --max-p95-ms 500 \
+            --out load-smoke-result.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-smoke-result
+          path: load-smoke-result.json

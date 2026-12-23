@@ -1,0 +1,59 @@
+name: Load Soak (60m, non-gating)
+
+on:
+  schedule:
+    - cron: "0 3 * * 0" # Every Sunday at 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      duration_seconds:
+        description: "Soak duration in seconds"
+        required: false
+        default: "3600"
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    name: Compose stack soak test
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install httpx for HTTP load runner
+        run: pip install --quiet httpx
+      - name: Run soak test against live Compose stack
+        run: |
+          set -euo pipefail
+          DURATION="${{ inputs.duration_seconds || '3600' }}"
+          SMOKE_API_KEY="$(openssl rand -hex 24)"
+          SMOKE_METRICS_TOKEN="$(openssl rand -hex 24)"
+          echo "::add-mask::$SMOKE_API_KEY"
+          echo "::add-mask::$SMOKE_METRICS_TOKEN"
+          export SMOKE_API_KEY SMOKE_METRICS_TOKEN
+          printf "%s" "$SMOKE_METRICS_TOKEN" > .ci_metrics_token
+          cleanup() {
+            docker compose -f compose.yaml -f compose.ci-test.yaml down -v >/dev/null 2>&1 || true
+            rm -f .ci_metrics_token /tmp/load_soak_keys.json
+          }
+          trap cleanup EXIT
+          docker compose -f compose.yaml -f compose.ci-test.yaml up -d --build
+          for i in $(seq 1 90); do
+            if curl -sf http://127.0.0.1:8000/ready >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          python -c "import json, os; open('/tmp/load_soak_keys.json','w').write(json.dumps([{'tenant_id':'soak','api_key':os.environ['SMOKE_API_KEY']}]))"
+          python -m tests.load.run_benchmark \
+            --mode soak --duration "$DURATION" --workers 8 \
+            --url http://127.0.0.1:8000 --keys-file /tmp/load_soak_keys.json \
+            --out load-soak-result.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-soak-result
+          path: load-soak-result.json
