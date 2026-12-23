@@ -89,7 +89,7 @@ def seed_database(
             )
             for m_idx in range(count):
                 mid = str(uuid4())
-                eid = f"ev_{uuid4().hex}"
+                eid = str(uuid4())
                 topic = _TOPICS[(t_idx + m_idx) % len(_TOPICS)]
                 content = f"[{tenant_id}] note {m_idx}: user works on {topic}"
                 norm_hash = hashlib.sha256(content.lower().encode("utf-8")).hexdigest()
@@ -114,7 +114,7 @@ def seed_database(
                         "metadata": {"seed": True},
                     }
                 )
-                ev_rows.append((eid, ev_hash, "load-seed", now_iso, "{}", tenant_id, len(content)))
+                ev_rows.append((eid, "load-seed", ev_hash, now_iso, None, None, json.dumps({"tenant_id": tenant_id})))
                 rows.append(
                     (
                         mid,
@@ -129,7 +129,7 @@ def seed_database(
                 if len(rows) >= batch_size:
                     conn.executemany(
                         "INSERT INTO evidence_records "
-                        "(evidence_id, content_hash, source, recorded_at, metadata_json, tenant_id, byte_length) "
+                        "(evidence_id, source, content_hash, observed_at, source_uri, source_span, metadata_json) "
                         "VALUES (?, ?, ?, ?, ?, ?, ?)",
                         ev_rows,
                     )
@@ -146,7 +146,7 @@ def seed_database(
         if rows:
             conn.executemany(
                 "INSERT INTO evidence_records "
-                "(evidence_id, content_hash, source, recorded_at, metadata_json, tenant_id, byte_length) "
+                "(evidence_id, source, content_hash, observed_at, source_uri, source_span, metadata_json) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 ev_rows,
             )

@@ -1,0 +1,121 @@
+{
+  "env": {
+    "git_sha": "0a3e21d",
+    "python": "3.14.8",
+    "platform": "macOS-27.3-arm64-arm-64bit-Mach-O",
+    "cpu_count": 8,
+    "timestamp_utc": "2026-12-23T16:30:03.694833+00:00",
+    "execution": "embedded"
+  },
+  "config": {
+    "mode": "steady",
+    "duration_seconds": 15.0,
+    "workers": 8,
+    "seed_memories": 10000,
+    "tenants": 20
+  },
+  "seed": {
+    "env": {
+      "python": "3.14.8",
+      "platform": "macOS-27.3-arm64-arm-64bit-Mach-O",
+      "cpu_count": 8,
+      "timestamp_utc": "2026-12-23T16:29:43.929788+00:00"
+    },
+    "data_dir": "/var/folders/vr/pfjkz13j20d7r3vg207ht8nc0000gn/T/tmp33ne2smk/data",
+    "total_memories": 10000,
+    "tenant_count": 20,
+    "elapsed_seconds": 0.219,
+    "rows_per_second": 45596.7,
+    "db_bytes": 12894208
+  },
+  "summary": {
+    "total_requests": 4235,
+    "total_errors": 2546,
+    "error_rate": 0.60118,
+    "throughput_rps": 282.13,
+    "overall_p50_ms": 18.96,
+    "overall_p95_ms": 35.46,
+    "overall_p99_ms": 80.07
+  },
+  "endpoints": {
+    "POST /v1/chat": {
+      "count": 413,
+      "errors": 0,
+      "p50_ms": 18.28,
+      "p95_ms": 27.49,
+      "p99_ms": 210.22
+    },
+    "POST /v1/memories": {
+      "count": 1276,
+      "errors": 0,
+      "p50_ms": 29.2,
+      "p95_ms": 40.77,
+      "p99_ms": 132.85
+    },
+    "POST /v1/memories/retrieve": {
+      "count": 2546,
+      "errors": 2546,
+      "p50_ms": 17.55,
+      "p95_ms": 23.2,
+      "p99_ms": 46.11
+    }
+  },
+  "resources": [
+    {
+      "ts": "2026-12-23T16:29:48.641671+00:00",
+      "rss_mb": 495.41,
+      "open_fds": 5,
+      "threads": 1,
+      "wal_bytes": 0,
+      "index_queue_depth": 0
+    },
+    {
+      "ts": "2026-12-23T16:29:51.152751+00:00",
+      "rss_mb": 585.73,
+      "open_fds": 63,
+      "threads": 23,
+      "wal_bytes": 0,
+      "index_queue_depth": 0
+    },
+    {
+      "ts": "2026-12-23T16:29:53.687393+00:00",
+      "rss_mb": 587.02,
+      "open_fds": 231,
+      "threads": 24,
+      "wal_bytes": 4223032,
+      "index_queue_depth": 218
+    },
+    {
+      "ts": "2026-12-23T16:29:56.191864+00:00",
+      "rss_mb": 587.02,
+      "open_fds": 268,
+      "threads": 24,
+      "wal_bytes": 4223032,
+      "index_queue_depth": 498
+    },
+    {
+      "ts": "2026-12-23T16:29:58.697674+00:00",
+      "rss_mb": 587.02,
+      "open_fds": 371,
+      "threads": 20,
+      "wal_bytes": 4301312,
+      "index_queue_depth": 759
+    },
+    {
+      "ts": "2026-12-23T16:30:01.213011+00:00",
+      "rss_mb": 587.02,
+      "open_fds": 322,
+      "threads": 23,
+      "wal_bytes": 4301312,
+      "index_queue_depth": 1006
+    },
+    {
+      "ts": "2026-12-23T16:30:03.653140+00:00",
+      "rss_mb": 587.02,
+      "open_fds": 363,
+      "threads": 1,
+      "wal_bytes": 4301312,
+      "index_queue_depth": 1276
+    }
+  ]
+}
