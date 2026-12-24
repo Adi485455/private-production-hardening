@@ -84,9 +84,12 @@ def _container_rss_mb(container_name: str) -> float | None:
 def _rss_mb(container_name: str | None = None) -> float:
     if container_name:
         measured = _container_rss_mb(container_name)
-        if measured is not None:
-            return measured
-        return -1.0
+        if measured is None:
+            raise RuntimeError(
+                f"Failed to sample memory for container {container_name!r} via docker stats. "
+                "Refusing to fall back to client self_process RSS."
+            )
+        return measured
     usage = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     # macOS reports bytes, Linux reports KiB
     if sys.platform == "darwin":
@@ -205,6 +208,8 @@ def run_benchmark(
     max_p95_ms: float | None = None,
     max_rss_growth_pct: float = 20.0,
     min_rss_growth_mb: float = 64.0,
+    fault_start_seconds: float | None = None,
+    fault_end_seconds: float | None = None,
     min_endpoint_success_rate: float = 0.99,
     enable_indexing: bool = False,
     stub_chat: bool = False,
@@ -303,8 +308,17 @@ def run_benchmark(
         latencies: dict[str, list[float]] = defaultdict(list)
         errors: dict[str, int] = defaultdict(int)
         status_codes: dict[str, int] = defaultdict(int)
+        status_codes_by_ep: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
         sample_error: dict[str, object] | None = None
         retrieval_modes: dict[str, int] = defaultdict(int)
+        expected_chat_503 = 0
+        # Split samples into outside_fault vs inside_fault when a fault window is declared.
+        window_latencies: dict[str, dict[str, list[float]]] = {
+            "outside_fault": defaultdict(list),
+            "inside_fault": defaultdict(list),
+        }
+        window_totals: dict[str, int] = {"outside_fault": 0, "inside_fault": 0}
+        window_errors: dict[str, int] = {"outside_fault": 0, "inside_fault": 0}
         total_requests = 0
         total_errors = 0
         lock = threading.Lock()
@@ -336,7 +350,15 @@ def run_benchmark(
                 path = "/v1/chat"
 
             t_start = time.perf_counter()
+            req_offset = time.monotonic() - start_time
+            in_fault = (
+                fault_start_seconds is not None
+                and fault_end_seconds is not None
+                and fault_start_seconds <= req_offset <= fault_end_seconds
+            )
+            win = "inside_fault" if in_fault else "outside_fault"
             ok = False
+            is_expected_chat_503 = False
             mode_seen: str | None = None
             code_key = "exc"
             err_body: str | None = None
@@ -349,6 +371,7 @@ def run_benchmark(
                 code_key = str(resp.status_code)
                 if endpoint == "POST /v1/chat" and not stub_chat and resp.status_code == 503:
                     ok = True
+                    is_expected_chat_503 = True
                 else:
                     ok = resp.status_code in (200, 201)
                 if not ok:
@@ -365,15 +388,22 @@ def run_benchmark(
             elapsed_ms = (time.perf_counter() - t_start) * 1000.0
             with lock:
                 latencies[endpoint].append(elapsed_ms)
+                window_latencies[win][endpoint].append(elapsed_ms)
+                window_totals[win] += 1
                 total_requests += 1
                 status_codes[code_key] += 1
+                status_codes_by_ep[endpoint][code_key] += 1
+                if is_expected_chat_503:
+                    nonlocal expected_chat_503
+                    expected_chat_503 += 1
                 if mode_seen is not None:
                     retrieval_modes[mode_seen] += 1
                 if not ok:
                     errors[endpoint] += 1
+                    window_errors[win] += 1
                     total_errors += 1
                     if sample_error is None:
-                        sample_error = {"endpoint": endpoint, "status": code_key, "body": err_body}
+                        sample_error = {"endpoint": endpoint, "status": code_key, "window": win, "body": err_body}
 
         start_time = time.monotonic()
         end_time = start_time + duration_seconds
@@ -436,6 +466,28 @@ def run_benchmark(
             total_c = cs["hits"] + cs["misses"]
             cache_info = {**cs, "hit_rate": round(cs["hits"] / max(total_c, 1), 4)}
 
+        def _summarize_window(name: str) -> dict[str, object]:
+            ep_map = window_latencies[name]
+            flat: list[float] = []
+            ep_p95: dict[str, float] = {}
+            for ep_name, vals in sorted(ep_map.items()):
+                flat.extend(vals)
+                ep_p95[ep_name] = _percentile(vals, 95)
+            tot = window_totals[name]
+            err = window_errors[name]
+            return {
+                "total_requests": tot,
+                "total_errors": err,
+                "error_rate": round(err / max(tot, 1), 5),
+                "p50_ms": _percentile(flat, 50),
+                "p95_ms": _percentile(flat, 95),
+                "p99_ms": _percentile(flat, 99),
+                "endpoint_p95_ms": ep_p95,
+            }
+
+        outside_fault = _summarize_window("outside_fault")
+        inside_fault = _summarize_window("inside_fault")
+
         rss_summary = check_rss_growth(
             resource_samples,
             source=rss_source,
@@ -463,33 +515,45 @@ def run_benchmark(
                 "workers": workers,
                 "seed_memories": seed_memories,
                 "tenants": tenants,
+                "fault_start_seconds": fault_start_seconds,
+                "fault_end_seconds": fault_end_seconds,
             },
             "seed": seed_info,
             "summary": {
                 "total_requests": total_requests,
                 "total_errors": total_errors,
+                "expected_chat_503": expected_chat_503,
                 "error_rate": round(error_rate, 5),
                 "throughput_rps": round(total_requests / actual_duration, 2),
                 "overall_p50_ms": _percentile(all_samples, 50),
                 "overall_p95_ms": overall_p95,
                 "overall_p99_ms": _percentile(all_samples, 99),
             },
+            "outside_fault": outside_fault,
+            "inside_fault": inside_fault,
             "rss_summary": rss_summary,
             "retrieval_modes": dict(retrieval_modes),
             "status_codes": dict(status_codes),
+            "status_codes_by_endpoint": {k: dict(v) for k, v in sorted(status_codes_by_ep.items())},
             "sample_error": sample_error,
             "embedding_cache": cache_info,
             "endpoints": per_endpoint,
             "resources": resource_samples,
         }
 
-        if max_error_rate is not None and error_rate > max_error_rate:
+        # Enforce error-rate and p95 thresholds strictly on outside_fault (steady) traffic.
+        gate_err = float(outside_fault["error_rate"])
+        gate_p95 = float(outside_fault["p95_ms"])
+        if max_error_rate is not None and gate_err > max_error_rate:
             raise AssertionError(
-                f"Error rate {error_rate:.4f} exceeded threshold {max_error_rate:.4f} "
-                f"(status_codes={dict(status_codes)}, sample_error={sample_error})"
+                f"Outside-fault error rate {gate_err:.4f} exceeded threshold {max_error_rate:.4f} "
+                f"(status_codes_by_endpoint={result['status_codes_by_endpoint']}, sample_error={sample_error})"
             )
-        if max_p95_ms is not None and overall_p95 > max_p95_ms:
-            raise AssertionError(f"Overall p95 {overall_p95:.2f}ms exceeded threshold {max_p95_ms:.2f}ms")
+        if max_p95_ms is not None and gate_p95 > max_p95_ms:
+            raise AssertionError(
+                f"Outside-fault p95 {gate_p95:.2f}ms exceeded threshold {max_p95_ms:.2f}ms "
+                f"(endpoint_p95_ms={outside_fault['endpoint_p95_ms']})"
+            )
         for ep, stats in per_endpoint.items():
             if float(stats["success_rate"]) < min_endpoint_success_rate:
                 raise AssertionError(
@@ -526,6 +590,8 @@ def main() -> int:
     parser.add_argument("--max-p95-ms", type=float, default=None)
     parser.add_argument("--max-rss-growth-pct", type=float, default=20.0)
     parser.add_argument("--min-rss-growth-mb", type=float, default=64.0)
+    parser.add_argument("--fault-start-seconds", type=float, default=None)
+    parser.add_argument("--fault-end-seconds", type=float, default=None)
     parser.add_argument("--min-endpoint-success-rate", type=float, default=0.99)
     parser.add_argument("--enable-indexing", action="store_true")
     parser.add_argument("--stub-chat", action="store_true")
@@ -546,6 +612,8 @@ def main() -> int:
         max_p95_ms=args.max_p95_ms,
         max_rss_growth_pct=args.max_rss_growth_pct,
         min_rss_growth_mb=args.min_rss_growth_mb,
+        fault_start_seconds=args.fault_start_seconds,
+        fault_end_seconds=args.fault_end_seconds,
         min_endpoint_success_rate=args.min_endpoint_success_rate,
         enable_indexing=args.enable_indexing,
         stub_chat=args.stub_chat,

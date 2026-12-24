@@ -40,3 +40,61 @@ def test_check_rss_growth_allows_flat_and_warmup_jump() -> None:
     assert summary["last_mb"] == 515.0
     assert summary["max_mb"] == 515.0
     assert summary["growth_mb"] == 20.0
+
+
+def test_rss_mb_fails_loudly_when_docker_stats_fails(monkeypatch) -> None:
+    import tests.load.run_benchmark as rb
+
+    monkeypatch.setattr(rb, "_container_rss_mb", lambda _name: None)
+    with pytest.raises(RuntimeError, match="Refusing to fall back to client self_process RSS"):
+        rb._rss_mb("cognitive-memory-api")
+
+
+def test_non_chat_503_outside_fault_window_fails_error_rate_gate(tmp_path) -> None:
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from tests.load.run_benchmark import run_benchmark
+
+    class _Ret503Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            n = int(self.headers.get("Content-Length", "0"))
+            if n:
+                self.rfile.read(n)
+            if self.path == "/v1/memories/retrieve":
+                code, body = 503, b'{"detail":"down"}'
+            elif self.path == "/v1/memories":
+                code, body = 201, b'{"memory_id":"m1"}'
+            else:
+                code, body = 200, b'{"answer":"ok"}'
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args) -> None:  # noqa: A002
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), _Ret503Handler)
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        keys = tmp_path / "keys.json"
+        keys.write_text(json.dumps([{"tenant_id": "t1", "api_key": "k"}]), encoding="utf-8")
+        with pytest.raises(AssertionError, match="Outside-fault error rate"):
+            run_benchmark(
+                mode="smoke",
+                duration_seconds=0.5,
+                workers=2,
+                url=f"http://127.0.0.1:{server.server_address[1]}",
+                keys_file=keys,
+                max_error_rate=0.01,
+                max_p95_ms=500,
+                fault_start_seconds=10.0,
+                fault_end_seconds=20.0,
+            )
+    finally:
+        server.shutdown()
+        server.server_close()
+        t.join(timeout=5)

@@ -67,11 +67,14 @@ jobs:
             docker compose -f compose.yaml -f compose.ci-test.yaml start qdrant || true
           ) &
           FAULT_PID=$!
+          FAULT_END=$(( HALF + 60 ))
           if ! python -m tests.load.run_benchmark \
             --mode soak --duration "$DURATION" --workers 8 \
             --url http://127.0.0.1:8000 --keys-file /tmp/load_soak_keys.json \
             --container-name cognitive-memory-api \
-            --min-endpoint-success-rate 0.95 \
+            --fault-start-seconds "$HALF" --fault-end-seconds "$FAULT_END" \
+            --max-error-rate 0.01 --max-p95-ms 500 \
+            --min-endpoint-success-rate 0.99 \
             --out load-soak-result.json; then
             echo "ERROR: load-soak benchmark failed — dumping API container logs (no env/keys):"
             docker compose -f compose.yaml -f compose.ci-test.yaml logs --no-color --tail=200 api || true
