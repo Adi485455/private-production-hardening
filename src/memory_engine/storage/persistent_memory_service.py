@@ -406,6 +406,12 @@ class PersistentMemoryService:
                 reason=reason,
             )
         with self._lock:
+            erased_content: str | None = None
+            try:
+                existing = self.repository.get(memory_id, tenant_id=tenant_id)
+                erased_content = existing.content
+            except KeyError:
+                pass
             result = self.repository.erase_memory(
                 str(memory_id),
                 tenant_id=tenant_id,
@@ -414,6 +420,13 @@ class PersistentMemoryService:
                 reason=reason,
             )
             self.manager._memories.pop(memory_id, None)
+        if erased_content is not None:
+            try:
+                from memory_engine.storage.embeddings import get_embedding_service
+
+                get_embedding_service().evict(erased_content)
+            except Exception:
+                pass
 
         pending_hashes = result.pop("unreferenced_hashes", [])
         sole_derived = list(result.get("sole_derived_memory_ids", []))
@@ -509,6 +522,12 @@ class PersistentMemoryService:
             removed_ids = result.pop("memory_ids", [])
             for mid in removed_ids:
                 self.manager._memories.pop(MemoryId(value=mid), None)
+        try:
+            from memory_engine.storage.embeddings import get_embedding_service
+
+            get_embedding_service().clear_cache()
+        except Exception:
+            pass
 
         all_ok, objs_deleted, jobs_deleted = self._cleanup_tenant_derived_stores(
             tenant_id,

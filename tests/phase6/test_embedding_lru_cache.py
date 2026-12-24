@@ -71,3 +71,49 @@ def test_embed_cache_size_zero_disables_caching() -> None:
     svc.embed("same")
     svc.embed("same")
     assert fake.calls == 2
+
+
+def test_erasure_evicts_cached_vector_and_tenant_erasure_clears_cache(tmp_path) -> None:
+    from memory_engine.kernel.ids import MemoryId
+    from memory_engine.kernel.models import Memory, MemoryType
+    from memory_engine.storage.embeddings import get_embedding_service
+    from memory_engine.storage.evidence_registry import EvidenceRegistry
+    from memory_engine.storage.object_store import ObjectStore
+    from memory_engine.storage.persistent_memory_service import PersistentMemoryService
+    from memory_engine.storage.sqlite_memory_repository import SQLiteMemoryRepository
+
+    emb = get_embedding_service()
+    fake = _CountingFakeModel()
+    old_model = emb._model
+    emb._model = fake  # type: ignore[assignment]
+    emb.clear_cache()
+    try:
+        repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
+        ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+        svc = PersistentMemoryService(repo)
+
+        ev1 = ev_reg.prepare(b"ERASE_ME_VECTOR", source="test", tenant_id="t1")
+        m1 = svc.create(
+            Memory(
+                memory_id=MemoryId.new(),
+                content="ERASE_ME_VECTOR",
+                memory_type=MemoryType.SEMANTIC,
+                evidence_ids=(ev1.evidence_id,),
+                scope="user",
+                tenant_id="t1",
+            ),
+            evidence=ev1,
+        )
+        emb.embed("ERASE_ME_VECTOR")
+        emb.embed("KEEP_ME_VECTOR")
+        assert emb.cache_stats()["size"] == 2
+
+        svc.erase_memory(m1.memory_id, tenant_id="t1")
+        assert emb.cache_stats()["size"] == 1
+        assert emb.evict("ERASE_ME_VECTOR") is False
+
+        svc.erase_tenant("t1")
+        assert emb.cache_stats()["size"] == 0
+    finally:
+        emb._model = old_model
+        emb.clear_cache()

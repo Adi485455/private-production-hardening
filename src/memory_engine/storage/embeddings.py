@@ -84,6 +84,12 @@ class EmbeddingService:
                 "max_size": self._cache_size,
             }
 
+    def evict(self, text: str) -> bool:
+        """Remove one text's cached vector by content hash. Returns True if evicted."""
+        key = self._cache_key(text)
+        with self._lock:
+            return self._cache.pop(key, None) is not None
+
     def clear_cache(self) -> None:
         with self._lock:
             self._cache.clear()
