@@ -1,4 +1,4 @@
-name: Load Soak (60m, non-gating)
+name: Load Soak (60m + Qdrant fault injection, non-gating)
 
 on:
   schedule:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       duration_seconds:
-        description: "Soak duration in seconds"
+        description: "Soak duration in seconds (default 3600 = 60m)"
         required: false
         default: "3600"
 
@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   soak:
-    name: Compose stack soak test
+    name: Compose stack soak + Qdrant fault injection
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -25,10 +25,11 @@ jobs:
           python-version: "3.12"
       - name: Install httpx for HTTP load runner
         run: pip install --quiet httpx
-      - name: Run soak test against live Compose stack
+      - name: Run soak with mid-run Qdrant stop/restart and capture resource telemetry
         run: |
           set -euo pipefail
           DURATION="${{ inputs.duration_seconds || '3600' }}"
+          HALF=$(( DURATION / 2 ))
           SMOKE_API_KEY="$(openssl rand -hex 24)"
           SMOKE_METRICS_TOKEN="$(openssl rand -hex 24)"
           echo "::add-mask::$SMOKE_API_KEY"
@@ -48,10 +49,22 @@ jobs:
             sleep 2
           done
           python -c "import json, os; open('/tmp/load_soak_keys.json','w').write(json.dumps([{'tenant_id':'soak','api_key':os.environ['SMOKE_API_KEY']}]))"
+          # Background fault injector: stop Qdrant midway, hold 60s, restart
+          (
+            sleep "$HALF"
+            echo "=== FAULT INJECTION: stopping qdrant at +${HALF}s ==="
+            docker compose -f compose.yaml -f compose.ci-test.yaml stop qdrant || true
+            sleep 60
+            echo "=== FAULT INJECTION: restarting qdrant ==="
+            docker compose -f compose.yaml -f compose.ci-test.yaml start qdrant || true
+          ) &
+          FAULT_PID=$!
           python -m tests.load.run_benchmark \
             --mode soak --duration "$DURATION" --workers 8 \
             --url http://127.0.0.1:8000 --keys-file /tmp/load_soak_keys.json \
+            --min-endpoint-success-rate 0.95 \
             --out load-soak-result.json
+          wait "$FAULT_PID" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
