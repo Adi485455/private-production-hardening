@@ -360,3 +360,26 @@
 - **Phase 6 (code complete, pending live 60m soak):** Local embedded hybrid + `100k` query optimization + LRU cache + `docs/SLOS.md` + `docs/CAPACITY_AND_SCALE.md` + CI `load-smoke`/`load-soak.yml` are all committed; latest full test suite: **`350 passed, 2 skipped, 0 failed, 0 warnings`**. Live 60m Compose soak with Qdrant stop/restart & 1M live stack remain `unmeasured` (run via `workflow_dispatch` on `.github/workflows/load-soak.yml`).
 - **Phase 7:** Product Correctness & Quality (LoCoMo/LongMemEval benchmark harness, CI quality gate, JEV/Dream confusion matrix, `as_of` historical queries).
 - **Phase 8:** Release Engineering (GitHub Actions CI matrix `3.11`/`3.12`/`3.14`, multi-stage Docker + Compose stack with Prometheus/Grafana, `CHANGELOG.md`, deployment & rollback guide).
+
+### Failures, Root Causes & Fixes Log
+| Failure / Finding | Root Cause | Fix & Commit |
+| --- | --- | --- |
+| `typesafe_sdk` broke base installs | Eager top-level import in `decision/__init__.py` and `typesafe_adapter.py` | Lazy PEP 562 `__getattr__`, `None` placeholders, per-test `importorskip` (`30d23f8`, `7b9fd71`, `56d9839`) |
+| `No matching distribution found for torch==2.16.0+cpu` | `--extra-index-url https://download.pytorch.org/whl/cpu` dropped from Docker install | Restored with `--require-hashes --no-deps` (`7ef169e`) |
+| Missing runtime deps on clean 3.12 venv | `cryptography`, `google-genai`, `groq`, `httpx`, `numpy` not declared in `pyproject.toml` | Declared in `[project.dependencies]` + added `test_all_src_imports.py` (`95e9fb6`) |
+| Docker `test` stage failed reading `monitoring/alerts.yml` | `test` stage did not `COPY monitoring/` | Added `COPY monitoring ./monitoring` in `test` stage only + hashed `requirements-dev.lock` (`a25c80f`) |
+| `ModuleNotFoundError: No module named 'memory_engine'` in Docker `runtime` | Builder ran editable `pip install --no-deps -e .` pointing at `/build/src`, which `runtime` didn't copy | Normal install `pip install --no-deps .`, `package-data` for `api/static/*`, `HF_HOME=/app/.hf_cache` offline cache (`13db1bb`, `226aa64`, `45654a0`) |
+| `gitleaks` flagged literal CI smoke key | Hardcoded `smoke-throwaway-key-123456` in `.github/workflows/ci.yml` | Ephemeral `openssl rand -hex 24` + `::add-mask::$SMOKE_KEY` (`29d097a`) |
+| `amd64` lock-diff failed on every upstream patch | Unseeded `uv pip compile` resolved newest `hyperframe 6.2.0 -> 6.2.1` | Seeded compile from committed locks + `LOCK_DATE` `--exclude-newer` + non-gating `lock-upgrade.yml` (`4c831a2`, `e979581`, `ae3c168`) |
+| `route_template()` leaked UUIDs/paths in `/metrics` on 404s | Returned raw `request.url.path` when `route` was `None` | Return `"unmatched"` on unmatched routes (`735052d`) |
+| `POST /v1/experiences` lacked `index_queue_full` guard | Only other write routes checked `pending_index_sync_count()` | Added `503 index_queue_full` + `Retry-After` guard and endpoint test (`735052d`) |
+| `TombstoneLog` wasn't written before erasure | `_get_tombstone_log()` read `db_path`, but `SQLiteMemoryRepository` uses `database_path`; `erasure_cli.py` only parsed JSON arrays | Fixed `database_path` lookup, wired fsync-before-erase, added `.jsonl` hash-chain replay (`0193e68`) |
+| `test_backup_and_restore_drill.py` failed after real 1,005-memory drill | Asserted hardcoded `remaining_memories == 1` | Returned exact `seeded`/`concurrent_in_backup`/`erased` counts and asserted invariant (`9aa1458`) |
+| `WEB_CONCURRENCY=2` exited `0` in `prod_smoke.sh` | Child workers raised `RuntimeError`, but uvicorn's multiprocessing supervisor exits `0` | Added `entrypoint.py` validating before uvicorn + `SingleProcessLock` (`flock` on `.api.lock`) + non-aborting `prod_smoke.sh` (`a8b8f50`, `665a7e7`) |
+| SIGTERM subprocess tests flaked under load | Fixed `10 s` (`100 x 0.1 s`) startup wait + unclosed `PIPE` `ResourceWarning` | Shared `tests/phase6/_server_helpers.py` (`60 s` poll, port `0`, `stop_server()`) (`800a8c4`) |
+| `tests/load/seed.py` schema/UUID errors | Inserted wrong `evidence_records` columns and non-UUID `ev_...` IDs | Matched v10 schema and switched to `str(uuid4())` (`834c99f`) |
+| Embedded `QdrantClient` lock error in `run_benchmark.py` | `get_evidence_registry()` opened a second `QdrantClient` on same path | Reused app's single `get_memory_service()` Qdrant instance + fixed stub `ChatProvider` (`provider_name`) (`feaff6c`) |
+| Erasure left vectors cached in `EmbeddingService` | `erase_memory()` / `erase_tenant()` did not touch LRU cache | Added `evict(text)` on `erase_memory()` and `clear_cache()` on `erase_tenant()` (`182b7c5`) |
+| Full-table `list_memories()` scans on hot paths | `/v1/memories`, `/stats`, `/graph`, `api/orchestrator.py`, `dreaming/orchestrator.py` loaded all rows into Python | Indexed bounded `list_scoped_memories()` (`876x` faster p95 at `100k`: `2,217.57 ms -> 2.53 ms`) (`28b7318`) |
+| `RESOURCE_WARNING` FD leaks in SQLite stores | Unclosed `sqlite3.Connection` objects | Wrapped `_connect()` in `@contextmanager` with `commit/rollback/close` (`c964635`) |
+| Anonymous `/metrics` bypass when `MEMORY_METRICS_TOKEN` set | Auth fallthrough allowed anonymous when token matched check wasn't hit | Fixed in `authorize_metrics_request()` (`3f3a2e4`) |
