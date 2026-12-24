@@ -28,8 +28,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from tests.load.seed import seed_database
-
 _QUERIES = (
     "distributed systems consensus",
     "Rust async memory safety",
@@ -133,6 +131,8 @@ def run_benchmark(
 
     try:
         if url is None:
+            from tests.load.seed import seed_database
+
             assert tmp_ctx is not None
             data_dir = Path(tmp_ctx.name) / "data"
             keys_path = Path(tmp_ctx.name) / "keys.json"

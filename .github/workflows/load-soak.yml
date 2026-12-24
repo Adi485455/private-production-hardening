@@ -42,12 +42,20 @@ jobs:
           }
           trap cleanup EXIT
           docker compose -f compose.yaml -f compose.ci-test.yaml up -d --build
+          READY=0
           for i in $(seq 1 90); do
             if curl -sf http://127.0.0.1:8000/ready >/dev/null 2>&1; then
+              echo "OK: /ready returned 200 (attempt $i)"
+              READY=1
               break
             fi
             sleep 2
           done
+          if [ "$READY" != "1" ]; then
+            echo "ERROR: Compose API did not become ready at /ready within 180s"
+            docker compose -f compose.yaml -f compose.ci-test.yaml logs --no-color --tail=150 || true
+            exit 1
+          fi
           python -c "import json, os; open('/tmp/load_soak_keys.json','w').write(json.dumps([{'tenant_id':'soak','api_key':os.environ['SMOKE_API_KEY']}]))"
           # Background fault injector: stop Qdrant midway, hold 60s, restart
           (
