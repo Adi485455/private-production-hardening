@@ -19,6 +19,54 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _is_temp_object_name(name: str) -> bool:
+    return name.startswith(".object-") or name.endswith(".tmp")
+
+
+def _referenced_content_hashes(backed_up_db: Path) -> set[str]:
+    if not backed_up_db.exists():
+        return set()
+    conn = sqlite3.connect(f"file:{backed_up_db}?mode=ro", uri=True)
+    try:
+        rows = conn.execute("SELECT DISTINCT content_hash FROM evidence_records").fetchall()
+        return {str(r[0]) for r in rows if r[0]}
+    except sqlite3.OperationalError:
+        return set()
+    finally:
+        conn.close()
+
+
+def _copy_objects_safe(src_objects: Path, dst_objects: Path, backed_up_db: Path) -> int:
+    """Copy ObjectStore blobs while skipping temp files (.object-*, *.tmp).
+
+    If a non-temp object vanishes mid-copy, fail loudly whenever the backed-up
+    SQLite database still references its content_hash.
+    """
+    if dst_objects.exists():
+        shutil.rmtree(dst_objects)
+    dst_objects.mkdir(parents=True, exist_ok=True)
+    referenced = _referenced_content_hashes(backed_up_db)
+    copied = 0
+    for src_file in sorted(src_objects.rglob("*")):
+        if src_file.is_dir():
+            continue
+        if _is_temp_object_name(src_file.name):
+            continue
+        rel = src_file.relative_to(src_objects)
+        dst_file = dst_objects / rel
+        dst_file.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            shutil.copy2(src_file, dst_file)
+            copied += 1
+        except FileNotFoundError as exc:
+            sharded_hash = f"{src_file.parent.name}{src_file.name}"
+            if sharded_hash in referenced or src_file.name in referenced or src_file.stem in referenced:
+                raise RuntimeError(
+                    f"Referenced evidence object vanished during backup: {rel}"
+                ) from exc
+    return copied
+
+
 def create_online_backup(data_dir: Path, backup_dir: Path) -> dict[str, object]:
     """Perform a consistent online SQLite backup and copy ObjectStore blobs."""
     backup_dir.mkdir(parents=True, exist_ok=True)
@@ -42,10 +90,7 @@ def create_online_backup(data_dir: Path, backup_dir: Path) -> dict[str, object]:
     dst_objects = backup_dir / "objects"
     object_count = 0
     if src_objects.exists():
-        if dst_objects.exists():
-            shutil.rmtree(dst_objects)
-        shutil.copytree(src_objects, dst_objects)
-        object_count = sum(1 for p in dst_objects.rglob("*") if p.is_file())
+        object_count = _copy_objects_safe(src_objects, dst_objects, backup_dir / "memories.sqlite3")
 
     tombstone_log_path = data_dir / "tombstones.jsonl"
     tombstone_pos = {"count": 0, "head_hash": "0" * 64}
