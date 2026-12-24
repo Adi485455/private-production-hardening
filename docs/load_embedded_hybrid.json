@@ -1,0 +1,145 @@
+{
+  "env": {
+    "git_sha": "28b7318",
+    "python": "3.14.8",
+    "platform": "macOS-27.3-arm64-arm-64bit-Mach-O",
+    "cpu_count": 8,
+    "timestamp_utc": "2026-12-24T09:32:48.400423+00:00",
+    "execution": "embedded",
+    "indexing_enabled": true,
+    "stub_chat": true,
+    "unique_queries": false
+  },
+  "config": {
+    "mode": "steady",
+    "duration_seconds": 15.0,
+    "workers": 4,
+    "seed_memories": 1000,
+    "tenants": 10
+  },
+  "seed": {
+    "env": {
+      "python": "3.14.8",
+      "platform": "macOS-27.3-arm64-arm-64bit-Mach-O",
+      "cpu_count": 8,
+      "timestamp_utc": "2026-12-24T09:32:24.650899+00:00"
+    },
+    "data_dir": "/var/folders/vr/pfjkz13j20d7r3vg207ht8nc0000gn/T/tmplp675u13/data",
+    "total_memories": 1000,
+    "tenant_count": 10,
+    "elapsed_seconds": 0.039,
+    "rows_per_second": 25803.9,
+    "db_bytes": 167936
+  },
+  "summary": {
+    "total_requests": 697,
+    "total_errors": 0,
+    "error_rate": 0.0,
+    "throughput_rps": 46.36,
+    "overall_p50_ms": 74.33,
+    "overall_p95_ms": 174.15,
+    "overall_p99_ms": 496.4
+  },
+  "retrieval_modes": {
+    "hybrid": 414
+  },
+  "embedding_cache": {
+    "hits": 561,
+    "misses": 336,
+    "size": 335,
+    "max_size": 4096,
+    "hit_rate": 0.6254
+  },
+  "endpoints": {
+    "POST /v1/chat": {
+      "count": 60,
+      "errors": 0,
+      "success_rate": 1.0,
+      "p50_ms": 160.98,
+      "p95_ms": 488.54,
+      "p99_ms": 763.82
+    },
+    "POST /v1/memories": {
+      "count": 223,
+      "errors": 0,
+      "success_rate": 1.0,
+      "p50_ms": 25.08,
+      "p95_ms": 51.41,
+      "p99_ms": 218.76
+    },
+    "POST /v1/memories/retrieve": {
+      "count": 414,
+      "errors": 0,
+      "success_rate": 1.0,
+      "p50_ms": 85.17,
+      "p95_ms": 146.76,
+      "p99_ms": 478.77
+    }
+  },
+  "resources": [
+    {
+      "ts": "2026-12-24T09:32:33.091600+00:00",
+      "rss_mb": 473.69,
+      "open_fds": 20,
+      "threads": 3,
+      "wal_bytes": 0,
+      "index_queue_depth": 0
+    },
+    {
+      "ts": "2026-12-24T09:32:35.596542+00:00",
+      "rss_mb": 495.64,
+      "open_fds": 83,
+      "threads": 18,
+      "wal_bytes": 2249552,
+      "index_queue_depth": 0
+    },
+    {
+      "ts": "2026-12-24T09:32:38.101916+00:00",
+      "rss_mb": 495.64,
+      "open_fds": 141,
+      "threads": 19,
+      "wal_bytes": 4202432,
+      "index_queue_depth": 0
+    },
+    {
+      "ts": "2026-12-24T09:32:40.606554+00:00",
+      "rss_mb": 495.64,
+      "open_fds": 209,
+      "threads": 19,
+      "wal_bytes": 4202432,
+      "index_queue_depth": 0
+    },
+    {
+      "ts": "2026-12-24T09:32:43.108591+00:00",
+      "rss_mb": 495.64,
+      "open_fds": 281,
+      "threads": 18,
+      "wal_bytes": 4206552,
+      "index_queue_depth": 0
+    },
+    {
+      "ts": "2026-12-24T09:32:45.614099+00:00",
+      "rss_mb": 495.64,
+      "open_fds": 209,
+      "threads": 19,
+      "wal_bytes": 4206552,
+      "index_queue_depth": 1
+    },
+    {
+      "ts": "2026-12-24T09:32:48.119053+00:00",
+      "rss_mb": 495.64,
+      "open_fds": 247,
+      "threads": 15,
+      "wal_bytes": 4206552,
+      "index_queue_depth": 0
+    },
+    {
+      "ts": "2026-12-24T09:32:48.128552+00:00",
+      "rss_mb": 495.64,
+      "open_fds": 241,
+      "threads": 6,
+      "wal_bytes": 4206552,
+      "index_queue_depth": 0
+    }
+  ]
+}
