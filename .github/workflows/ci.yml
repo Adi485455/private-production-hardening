@@ -174,7 +174,7 @@ jobs:
 
           echo "Checking Studio UI at GET /..."
           HOME_BODY="$(curl -sf http://127.0.0.1:8000/)"
-          echo "$HOME_BODY" | grep -q "Cognitive Memory Engine" || {
+          grep -q "Cognitive Memory Engine" <<< "$HOME_BODY" || {
             echo "ERROR: Studio UI marker not found at GET /"
             docker logs cme-smoke
             exit 1
@@ -194,7 +194,7 @@ jobs:
             exit 1
           fi
           GET_BODY="$(curl -sf -H "X-API-Key: $SMOKE_KEY" http://127.0.0.1:8000/v1/memories)"
-          echo "$GET_BODY" | grep -q "smoke check memory" || {
+          grep -q "smoke check memory" <<< "$GET_BODY" || {
             echo "ERROR: created memory not returned by GET /v1/memories: $GET_BODY"
             docker logs cme-smoke
             exit 1

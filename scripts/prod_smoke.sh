@@ -30,7 +30,7 @@ fail_fast_case() {
     record_fail "fail-fast: $label" "expected non-zero exit, got 0 (logs: $(echo "$out" | tail -n 5 | tr '\n' ' '))"
     return
   fi
-  if ! echo "$out" | grep -qi "$expected_msg"; then
+  if ! grep -qi "$expected_msg" <<< "$out"; then
     record_fail "fail-fast: $label" "exit=$rc but missing message '$expected_msg' (logs: $(echo "$out" | tail -n 5 | tr '\n' ' '))"
     return
   fi
@@ -117,7 +117,7 @@ else
   [ "$M_AUTH" = "200" ] && record_pass "/metrics accepts X-Metrics-Token (200)" || record_fail "/metrics accepts X-Metrics-Token" "got HTTP $M_AUTH"
 
   HEADERS="$(curl -sI http://127.0.0.1:8001/health)"
-  if echo "$HEADERS" | grep -qi "x-content-type-options: nosniff" && echo "$HEADERS" | grep -qi "x-frame-options: DENY"; then
+  if grep -qi "x-content-type-options: nosniff" <<< "$HEADERS" && grep -qi "x-frame-options: DENY" <<< "$HEADERS"; then
     record_pass "security headers present (nosniff, DENY)"
   else
     record_fail "security headers present" "missing nosniff or DENY"
