@@ -356,7 +356,7 @@
   - `3e835bf` — Rewrote `docs/SLOS.md` strictly with measured numbers, explicitly marking unmeasured live 60m soak / 1M live stack / unique-query 10m steady & spike as `unmeasured`.
   - `af95e5f` — Added mid-run Qdrant stop/restart fault injection to `.github/workflows/load-soak.yml`.
 
-### Remaining Phases (Not Yet Started)
-- **Phase 6:** Performance & Scale (SLOs, load/soak tests, profiling, Dream pairwise candidate bounding, embedding LRU cache, scale-out path).
+### Remaining Phases (Not Yet Started / Pending Live Verification)
+- **Phase 6 (code complete, pending live 60m soak):** Local embedded hybrid + `100k` query optimization + LRU cache + `docs/SLOS.md` + `docs/CAPACITY_AND_SCALE.md` + CI `load-smoke`/`load-soak.yml` are all committed; latest full test suite: **`350 passed, 2 skipped, 0 failed, 0 warnings`**. Live 60m Compose soak with Qdrant stop/restart & 1M live stack remain `unmeasured` (run via `workflow_dispatch` on `.github/workflows/load-soak.yml`).
 - **Phase 7:** Product Correctness & Quality (LoCoMo/LongMemEval benchmark harness, CI quality gate, JEV/Dream confusion matrix, `as_of` historical queries).
 - **Phase 8:** Release Engineering (GitHub Actions CI matrix `3.11`/`3.12`/`3.14`, multi-stage Docker + Compose stack with Prometheus/Grafana, `CHANGELOG.md`, deployment & rollback guide).
