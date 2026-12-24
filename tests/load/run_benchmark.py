@@ -326,7 +326,7 @@ def run_benchmark(
         resource_samples: list[dict[str, object]] = [_sample_resources(data_dir, container_name)]
 
         def _do_one(rng: random.Random) -> None:
-            nonlocal total_requests, total_errors
+            nonlocal total_requests, total_errors, sample_error, expected_chat_503
             entry = rng.choice(tenant_keys) if tenant_keys else {"api_key": "", "tenant_id": "default"}
             headers = {"X-API-Key": entry["api_key"]} if entry.get("api_key") else {}
             base_q = rng.choice(_QUERIES)
@@ -394,7 +394,6 @@ def run_benchmark(
                 status_codes[code_key] += 1
                 status_codes_by_ep[endpoint][code_key] += 1
                 if is_expected_chat_503:
-                    nonlocal expected_chat_503
                     expected_chat_503 += 1
                 if mode_seen is not None:
                     retrieval_modes[mode_seen] += 1
