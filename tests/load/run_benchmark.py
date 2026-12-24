@@ -214,6 +214,8 @@ def run_benchmark(
         http_client = None if client is not None else httpx.Client(base_url=url, timeout=15.0)
         latencies: dict[str, list[float]] = defaultdict(list)
         errors: dict[str, int] = defaultdict(int)
+        status_codes: dict[str, int] = defaultdict(int)
+        sample_error: dict[str, object] | None = None
         retrieval_modes: dict[str, int] = defaultdict(int)
         total_requests = 0
         total_errors = 0
@@ -247,32 +249,42 @@ def run_benchmark(
             t_start = time.perf_counter()
             ok = False
             mode_seen: str | None = None
+            code_key = "exc"
+            err_body: str | None = None
             try:
                 if client is not None:
                     resp = client.post(path, json=payload, headers=headers)
                 else:
                     assert http_client is not None
                     resp = http_client.post(path, json=payload, headers=headers)
+                code_key = str(resp.status_code)
                 if endpoint == "POST /v1/chat" and not stub_chat and resp.status_code == 503:
                     ok = True
                 else:
                     ok = resp.status_code in (200, 201)
+                if not ok:
+                    err_body = resp.text[:240]
                 if endpoint == "POST /v1/memories/retrieve" and resp.status_code == 200:
                     try:
                         mode_seen = str(resp.json().get("retrieval_mode", "unknown"))
                     except Exception:
                         mode_seen = "unknown"
-            except Exception:
+            except Exception as exc:
                 ok = False
+                code_key = f"exc:{type(exc).__name__}"
+                err_body = str(exc)[:240]
             elapsed_ms = (time.perf_counter() - t_start) * 1000.0
             with lock:
                 latencies[endpoint].append(elapsed_ms)
                 total_requests += 1
+                status_codes[code_key] += 1
                 if mode_seen is not None:
                     retrieval_modes[mode_seen] += 1
                 if not ok:
                     errors[endpoint] += 1
                     total_errors += 1
+                    if sample_error is None:
+                        sample_error = {"endpoint": endpoint, "status": code_key, "body": err_body}
 
         start_time = time.monotonic()
         end_time = start_time + duration_seconds
@@ -367,20 +379,26 @@ def run_benchmark(
                 "overall_p99_ms": _percentile(all_samples, 99),
             },
             "retrieval_modes": dict(retrieval_modes),
+            "status_codes": dict(status_codes),
+            "sample_error": sample_error,
             "embedding_cache": cache_info,
             "endpoints": per_endpoint,
             "resources": resource_samples,
         }
 
         if max_error_rate is not None and error_rate > max_error_rate:
-            raise AssertionError(f"Error rate {error_rate:.4f} exceeded threshold {max_error_rate:.4f}")
+            raise AssertionError(
+                f"Error rate {error_rate:.4f} exceeded threshold {max_error_rate:.4f} "
+                f"(status_codes={dict(status_codes)}, sample_error={sample_error})"
+            )
         if max_p95_ms is not None and overall_p95 > max_p95_ms:
             raise AssertionError(f"Overall p95 {overall_p95:.2f}ms exceeded threshold {max_p95_ms:.2f}ms")
         for ep, stats in per_endpoint.items():
             if float(stats["success_rate"]) < min_endpoint_success_rate:
                 raise AssertionError(
                     f"Endpoint {ep} success rate {stats['success_rate']:.4f} "
-                    f"below minimum {min_endpoint_success_rate:.4f}"
+                    f"below minimum {min_endpoint_success_rate:.4f} "
+                    f"(status_codes={dict(status_codes)}, sample_error={sample_error})"
                 )
         return result
     finally:

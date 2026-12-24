@@ -379,11 +379,15 @@ jobs:
               -d "{\"content\":\"seed ${idx}: distributed systems consensus rust async\",\"source\":\"load-smoke\",\"scope\":\"user\"}" >/dev/null
           done
           sleep 3
-          python -m tests.load.run_benchmark \
+          if ! python -m tests.load.run_benchmark \
             --mode smoke --duration 60 --workers 4 \
             --url http://127.0.0.1:8000 --keys-file /tmp/load_smoke_keys.json \
             --max-error-rate 0.01 --max-p95-ms 500 \
-            --out load-smoke-result.json
+            --out load-smoke-result.json; then
+            echo "ERROR: load-smoke benchmark failed — dumping API container logs (no env/keys):"
+            docker compose -f compose.yaml -f compose.ci-test.yaml logs --no-color --tail=200 api || true
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
