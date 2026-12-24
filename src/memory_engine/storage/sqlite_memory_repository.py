@@ -745,6 +745,34 @@ class SQLiteMemoryRepository:
             for row in rows
         )
 
+    def list_scoped_memories(
+        self,
+        *,
+        tenant_id: str,
+        scope: str | None = None,
+        status: str | None = None,
+        limit: int | None = None,
+    ) -> tuple[Memory, ...]:
+        """Return bounded, indexed memories filtered in SQL by tenant_id, scope, and status."""
+        clauses = ["tenant_id = ?"]
+        params: list[Any] = [tenant_id]
+        if scope is not None:
+            clauses.append("scope = ?")
+            params.append(scope)
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status)
+        sql = f"SELECT memory_id, record_json FROM memories WHERE {' AND '.join(clauses)} ORDER BY rowid DESC"
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(max(1, int(limit)))
+        with self._lock, self._connect() as connection:
+            rows = connection.execute(sql, tuple(params)).fetchall()
+        return tuple(
+            self._deserialize_memory(row["memory_id"], row["record_json"])
+            for row in rows
+        )
+
     def list_events(self) -> tuple[MemoryDomainEvent, ...]:
         """Return all events in insertion order."""
         with self._lock, self._connect() as connection:

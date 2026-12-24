@@ -115,10 +115,7 @@ class DreamOrchestrator:
 
     def _execute(self, running: DreamJob) -> DreamExecution:
         """Run the workflow for a job that has already been claimed."""
-        memories = [
-            m for m in self.memory_service.list_memories()
-            if getattr(m, "tenant_id", "default") == running.tenant_id
-        ]
+        memories = list(self.memory_service.list_memories(tenant_id=running.tenant_id))
 
         selected = self.selector.select(memories, running)
 

@@ -519,8 +519,7 @@ def list_memories(
     tenant_id = getattr(raw_request.state, "tenant_id", "default")
     memories = [
         serialize_memory(memory)
-        for memory in memory_service.list_memories()
-        if getattr(memory, "tenant_id", "default") == tenant_id
+        for memory in memory_service.list_memories(tenant_id=tenant_id)
     ]
 
     return MemoryListResponse(
@@ -545,11 +544,9 @@ def get_memory_stats(
 ) -> MemoryStatsResponse:
     """Return canonical memory counts, type distribution, and consolidation savings."""
     tenant_id = getattr(raw_request.state, "tenant_id", "default")
-    memories = [
-        m for m in memory_service.list_memories()
-        if getattr(m, "tenant_id", "default") == tenant_id
-        and (scope is None or m.scope == scope)
-    ]
+    memories = list(
+        memory_service.list_scoped_memories(tenant_id=tenant_id, scope=scope)
+    )
     by_type: dict[str, int] = {}
     active = superseded = archived = 0
     for m in memories:
@@ -603,10 +600,13 @@ def get_memory_graph(
 ) -> MemoryGraphResponse:
     """Return nodes (memories & entities) and edges for graph visualization."""
     tenant_id = getattr(raw_request.state, "tenant_id", "default")
-    memories = [
-        m for m in memory_service.list_memories()
-        if getattr(m, "tenant_id", "default") == tenant_id and m.scope == scope
-    ][:limit]
+    memories = list(
+        memory_service.list_scoped_memories(
+            tenant_id=tenant_id,
+            scope=scope,
+            limit=limit,
+        )
+    )
     memory_map = {str(m.memory_id): m for m in memories}
 
     list_entities_fn = getattr(memory_service.repository, "list_entities", None)

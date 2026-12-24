@@ -126,6 +126,14 @@ class MemoryOrchestrator:
             except Exception:
                 pass
 
+        scoped_fn = getattr(self.memory_service, "list_scoped_memories", None)
+        if scoped_fn is not None:
+            return scoped_fn(
+                tenant_id=tenant_id,
+                scope=scope,
+                status="active",
+                limit=200,
+            )
         return tuple(
             memory
             for memory in self.memory_service.list_memories(tenant_id=tenant_id)

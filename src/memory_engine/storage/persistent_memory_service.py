@@ -189,6 +189,29 @@ class PersistentMemoryService:
                 return tuple(m for m in memories if m.tenant_id == tenant_id)
             return memories
 
+    def list_scoped_memories(
+        self,
+        *,
+        tenant_id: str,
+        scope: str | None = None,
+        status: str | None = None,
+        limit: int | None = None,
+    ) -> tuple[Memory, ...]:
+        """Return bounded memories filtered by tenant_id, scope, and status via SQL when available."""
+        with self._lock:
+            scoped_fn = getattr(self.repository, "list_scoped_memories", None)
+            if self._sqlite_mode and scoped_fn is not None:
+                return scoped_fn(tenant_id=tenant_id, scope=scope, status=status, limit=limit)
+            items = [
+                m for m in self.repository.list_memories()
+                if getattr(m, "tenant_id", "default") == tenant_id
+                and (scope is None or m.scope == scope)
+                and (status is None or m.status.value == status)
+            ]
+            if limit is not None:
+                items = items[: max(1, int(limit))]
+            return tuple(items)
+
     def record_dream_relationship(
         self,
         first_memory_id: str,
