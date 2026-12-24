@@ -100,3 +100,60 @@ def test_backup_fails_if_referenced_object_missing_before_copy(tmp_path: Path) -
     obj.delete_object(ev.content_hash, tenant_id="t1")
     with pytest.raises(RuntimeError, match="Backup incomplete: 1 evidence object"):
         create_online_backup(data_dir, backup_dir)
+
+
+def test_backup_succeeds_after_single_memory_and_tenant_erasure(tmp_path: Path) -> None:
+    data_dir = tmp_path / "live"
+    backup_dir = tmp_path / "backup"
+    repo = SQLiteMemoryRepository(data_dir / "memories.sqlite3")
+    obj = ObjectStore(data_dir / "objects")
+    ev_reg = EvidenceRegistry(data_dir / "evidence", obj, sqlite_repository=repo)
+    svc = PersistentMemoryService(repo)
+
+    # Identical bytes across tenant t1 and t2 (per-tenant object prefixes)
+    ev_t1_a = ev_reg.prepare(b"shared bytes", source="test", tenant_id="t1")
+    m_t1_a = svc.create(
+        Memory(
+            memory_id=MemoryId.new(),
+            content="t1 memory A",
+            memory_type=MemoryType.SEMANTIC,
+            evidence_ids=(ev_t1_a.evidence_id,),
+            scope="user",
+            tenant_id="t1",
+        ),
+        evidence=ev_t1_a,
+    )
+    ev_t1_b = ev_reg.prepare(b"t1 unique bytes", source="test", tenant_id="t1")
+    svc.create(
+        Memory(
+            memory_id=MemoryId.new(),
+            content="t1 memory B",
+            memory_type=MemoryType.SEMANTIC,
+            evidence_ids=(ev_t1_b.evidence_id,),
+            scope="user",
+            tenant_id="t1",
+        ),
+        evidence=ev_t1_b,
+    )
+    ev_t2 = ev_reg.prepare(b"shared bytes", source="test", tenant_id="t2")
+    svc.create(
+        Memory(
+            memory_id=MemoryId.new(),
+            content="t2 memory",
+            memory_type=MemoryType.SEMANTIC,
+            evidence_ids=(ev_t2.evidence_id,),
+            scope="user",
+            tenant_id="t2",
+        ),
+        evidence=ev_t2,
+    )
+
+    # 1. Single-memory erasure followed by online backup
+    svc.erase_memory(m_t1_a.memory_id, tenant_id="t1", object_store=obj)
+    m1 = create_online_backup(data_dir, backup_dir)
+    assert m1["object_count"] == 2
+
+    # 2. Full tenant erasure followed by online backup (t2's copy must remain intact)
+    svc.erase_tenant("t1", object_store=obj)
+    m2 = create_online_backup(data_dir, backup_dir)
+    assert m2["object_count"] == 1
