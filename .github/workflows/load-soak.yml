@@ -70,6 +70,7 @@ jobs:
           if ! python -m tests.load.run_benchmark \
             --mode soak --duration "$DURATION" --workers 8 \
             --url http://127.0.0.1:8000 --keys-file /tmp/load_soak_keys.json \
+            --container-name cognitive-memory-api \
             --min-endpoint-success-rate 0.95 \
             --out load-soak-result.json; then
             echo "ERROR: load-soak benchmark failed — dumping API container logs (no env/keys):"

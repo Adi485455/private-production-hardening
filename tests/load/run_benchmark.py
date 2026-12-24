@@ -45,12 +45,97 @@ def _git_sha() -> str:
         return "unknown"
 
 
-def _rss_mb() -> float:
+import re
+
+
+def _parse_mem_to_mb(raw: str) -> float | None:
+    """Parse docker stats MemUsage (e.g. '492.3MiB / 15.6GiB') into MB."""
+    first = raw.split("/", 1)[0].strip()
+    m = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*(B|KiB|MiB|GiB|KB|MB|GB)", first)
+    if not m:
+        return None
+    val = float(m.group(1))
+    unit = m.group(2)
+    factors = {
+        "B": 1.0 / (1024 * 1024),
+        "KiB": 1.0 / 1024,
+        "KB": 1000.0 / (1024 * 1024),
+        "MiB": 1.0,
+        "MB": 1000.0 * 1000.0 / (1024 * 1024),
+        "GiB": 1024.0,
+        "GB": 1000.0 * 1000.0 * 1000.0 / (1024 * 1024),
+    }
+    return round(val * factors[unit], 2)
+
+
+def _container_rss_mb(container_name: str) -> float | None:
+    try:
+        out = subprocess.check_output(
+            ["docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", container_name],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        ).strip()
+        return _parse_mem_to_mb(out)
+    except Exception:
+        return None
+
+
+def _rss_mb(container_name: str | None = None) -> float:
+    if container_name:
+        measured = _container_rss_mb(container_name)
+        if measured is not None:
+            return measured
+        return -1.0
     usage = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     # macOS reports bytes, Linux reports KiB
     if sys.platform == "darwin":
         return round(usage / (1024 * 1024), 2)
     return round(usage / 1024, 2)
+
+
+def check_rss_growth(
+    samples: list[dict[str, object]],
+    *,
+    source: str,
+    max_growth_pct: float = 20.0,
+    min_growth_mb: float = 64.0,
+) -> dict[str, object]:
+    """Summarize RSS over time and raise on sustained growth beyond both thresholds."""
+    vals = [float(s["rss_mb"]) for s in samples if float(s.get("rss_mb", -1.0)) > 0]
+    if not vals:
+        return {
+            "source": source,
+            "first_mb": None,
+            "last_mb": None,
+            "max_mb": None,
+            "growth_mb": None,
+            "growth_pct": None,
+        }
+    first_mb = vals[0]
+    last_mb = vals[-1]
+    max_mb = max(vals)
+    # Skip sample 0 as warmup baseline when enough samples exist.
+    baseline_mb = vals[1] if len(vals) >= 4 else vals[0]
+    growth_mb = round(last_mb - baseline_mb, 2)
+    growth_pct = round((growth_mb / max(baseline_mb, 1e-6)) * 100.0, 2)
+    summary = {
+        "source": source,
+        "first_mb": round(first_mb, 2),
+        "baseline_mb": round(baseline_mb, 2),
+        "last_mb": round(last_mb, 2),
+        "max_mb": round(max_mb, 2),
+        "growth_mb": growth_mb,
+        "growth_pct": growth_pct,
+    }
+    if len(vals) >= 4 and growth_mb >= min_growth_mb and growth_pct >= max_growth_pct:
+        raise AssertionError(
+            f"Sustained RSS growth detected on {source}: "
+            f"first={first_mb:.2f}MB baseline={baseline_mb:.2f}MB last={last_mb:.2f}MB "
+            f"max={max_mb:.2f}MB (+{growth_mb:.2f}MB / +{growth_pct:.2f}% exceeds "
+            f"min {min_growth_mb:.1f}MB and {max_growth_pct:.1f}%)"
+        )
+    return summary
 
 
 def _open_fds() -> int:
@@ -95,10 +180,10 @@ def _index_queue_depth(data_dir: Path | None) -> int:
         conn.close()
 
 
-def _sample_resources(data_dir: Path | None) -> dict[str, object]:
+def _sample_resources(data_dir: Path | None, container_name: str | None = None) -> dict[str, object]:
     return {
         "ts": datetime.now(timezone.utc).isoformat(),
-        "rss_mb": _rss_mb(),
+        "rss_mb": _rss_mb(container_name),
         "open_fds": _open_fds(),
         "threads": threading.active_count(),
         "wal_bytes": _wal_bytes(data_dir),
@@ -115,8 +200,11 @@ def run_benchmark(
     tenants: int = 20,
     url: str | None = None,
     keys_file: Path | None = None,
+    container_name: str | None = None,
     max_error_rate: float | None = None,
     max_p95_ms: float | None = None,
+    max_rss_growth_pct: float = 20.0,
+    min_rss_growth_mb: float = 64.0,
     min_endpoint_success_rate: float = 0.99,
     enable_indexing: bool = False,
     stub_chat: bool = False,
@@ -220,7 +308,8 @@ def run_benchmark(
         total_requests = 0
         total_errors = 0
         lock = threading.Lock()
-        resource_samples: list[dict[str, object]] = [_sample_resources(data_dir)]
+        rss_source = f"container:{container_name}" if container_name else "self_process"
+        resource_samples: list[dict[str, object]] = [_sample_resources(data_dir, container_name)]
 
         def _do_one(rng: random.Random) -> None:
             nonlocal total_requests, total_errors
@@ -293,7 +382,7 @@ def run_benchmark(
         def _sampler() -> None:
             interval = max(1.0, min(10.0, duration_seconds / 6.0))
             while not stop_sampler.wait(interval):
-                resource_samples.append(_sample_resources(data_dir))
+                resource_samples.append(_sample_resources(data_dir, container_name))
 
         sampler_t = threading.Thread(target=_sampler, daemon=True)
         sampler_t.start()
@@ -321,7 +410,7 @@ def run_benchmark(
 
         stop_sampler.set()
         sampler_t.join(timeout=5)
-        resource_samples.append(_sample_resources(data_dir))
+        resource_samples.append(_sample_resources(data_dir, container_name))
         if http_client is not None:
             http_client.close()
 
@@ -347,6 +436,12 @@ def run_benchmark(
             total_c = cs["hits"] + cs["misses"]
             cache_info = {**cs, "hit_rate": round(cs["hits"] / max(total_c, 1), 4)}
 
+        rss_summary = check_rss_growth(
+            resource_samples,
+            source=rss_source,
+            max_growth_pct=max_rss_growth_pct,
+            min_growth_mb=min_rss_growth_mb,
+        )
         error_rate = total_errors / max(total_requests, 1)
         overall_p95 = _percentile(all_samples, 95)
         result = {
@@ -360,6 +455,7 @@ def run_benchmark(
                 "indexing_enabled": enable_indexing,
                 "stub_chat": stub_chat,
                 "unique_queries": unique_queries,
+                "rss_source": rss_source,
             },
             "config": {
                 "mode": mode,
@@ -378,6 +474,7 @@ def run_benchmark(
                 "overall_p95_ms": overall_p95,
                 "overall_p99_ms": _percentile(all_samples, 99),
             },
+            "rss_summary": rss_summary,
             "retrieval_modes": dict(retrieval_modes),
             "status_codes": dict(status_codes),
             "sample_error": sample_error,
@@ -424,8 +521,11 @@ def main() -> int:
     parser.add_argument("--tenants", type=int, default=20)
     parser.add_argument("--url", type=str, default=None)
     parser.add_argument("--keys-file", type=Path, default=None)
+    parser.add_argument("--container-name", type=str, default=None)
     parser.add_argument("--max-error-rate", type=float, default=None)
     parser.add_argument("--max-p95-ms", type=float, default=None)
+    parser.add_argument("--max-rss-growth-pct", type=float, default=20.0)
+    parser.add_argument("--min-rss-growth-mb", type=float, default=64.0)
     parser.add_argument("--min-endpoint-success-rate", type=float, default=0.99)
     parser.add_argument("--enable-indexing", action="store_true")
     parser.add_argument("--stub-chat", action="store_true")
@@ -441,8 +541,11 @@ def main() -> int:
         tenants=args.tenants,
         url=args.url,
         keys_file=args.keys_file,
+        container_name=args.container_name,
         max_error_rate=args.max_error_rate,
         max_p95_ms=args.max_p95_ms,
+        max_rss_growth_pct=args.max_rss_growth_pct,
+        min_rss_growth_mb=args.min_rss_growth_mb,
         min_endpoint_success_rate=args.min_endpoint_success_rate,
         enable_indexing=args.enable_indexing,
         stub_chat=args.stub_chat,
