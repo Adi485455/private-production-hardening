@@ -9,6 +9,9 @@ services:
       MEMORY_CHAT_PROVIDER: gemini
       GEMINI_API_KEY: ""
       MEMORY_WARM_EMBEDDINGS_ON_STARTUP: "true"
+      # Raised strictly in CI test override so unpaced load-smoke/load-soak
+      # workers do not hit the production 120 req/min default limit.
+      MEMORY_RATE_LIMIT_REQUESTS: "100000"
 
   prometheus:
     volumes:

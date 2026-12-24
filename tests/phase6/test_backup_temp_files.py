@@ -75,3 +75,28 @@ def test_backup_fails_loudly_if_referenced_object_vanishes_mid_copy(tmp_path: Pa
     monkeypatch.setattr(shutil, "copy2", _vanishing_copy2)
     with pytest.raises(RuntimeError, match="Referenced evidence object vanished"):
         create_online_backup(data_dir, backup_dir)
+
+
+def test_backup_fails_if_referenced_object_missing_before_copy(tmp_path: Path) -> None:
+    data_dir = tmp_path / "live"
+    backup_dir = tmp_path / "backup"
+    repo = SQLiteMemoryRepository(data_dir / "memories.sqlite3")
+    obj = ObjectStore(data_dir / "objects")
+    ev_reg = EvidenceRegistry(data_dir / "evidence", obj, sqlite_repository=repo)
+    svc = PersistentMemoryService(repo)
+    ev = ev_reg.prepare(b"already erased object", source="test", tenant_id="t1")
+    svc.create(
+        Memory(
+            memory_id=MemoryId.new(),
+            content="already erased object",
+            memory_type=MemoryType.SEMANTIC,
+            evidence_ids=(ev.evidence_id,),
+            scope="user",
+            tenant_id="t1",
+        ),
+        evidence=ev,
+    )
+    # Remove the backing object before backup copy starts (simulates erase before copy reached it)
+    obj.delete_object(ev.content_hash, tenant_id="t1")
+    with pytest.raises(RuntimeError, match="Backup incomplete: 1 evidence object"):
+        create_online_backup(data_dir, backup_dir)

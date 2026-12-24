@@ -64,6 +64,19 @@ def _copy_objects_safe(src_objects: Path, dst_objects: Path, backed_up_db: Path)
                 raise RuntimeError(
                     f"Referenced evidence object vanished during backup: {rel}"
                 ) from exc
+    if referenced:
+        present: set[str] = set()
+        for dst_file in dst_objects.rglob("*"):
+            if dst_file.is_file():
+                present.add(f"{dst_file.parent.name}{dst_file.name}")
+                present.add(dst_file.name)
+                present.add(dst_file.stem)
+        missing = sorted(h for h in referenced if h not in present)
+        if missing:
+            raise RuntimeError(
+                f"Backup incomplete: {len(missing)} evidence object(s) referenced by "
+                f"backed-up database are missing from backup (first: {missing[0][:12]})"
+            )
     return copied
 
 
