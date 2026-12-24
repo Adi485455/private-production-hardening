@@ -349,6 +349,12 @@
   - `c7a466e` — Added thread-safe SHA-256 content-hash LRU cache (`MEMORY_EMBEDDING_CACHE_SIZE`, default `4096`) to `EmbeddingService.embed()` and `embed_batch()`, reducing simulated repeated-query time from `527.2ms` (`200` calls) to `13.4ms` (`5` calls, `39.3x`); added `tests/phase6/test_embedding_lru_cache.py`.
   - `d4df843` — Added `docs/CAPACITY_AND_SCALE.md` (single-node 4 vCPU / 16 GB capacity model, saturation analysis, scale-out plan, and 9 required Postgres contract tests).
   - `aef44e2` — Added gating 60s `load-smoke` job to `.github/workflows/ci.yml` (`<=1%` error rate, `<=500ms` p95) and non-gating scheduled/dispatch `.github/workflows/load-soak.yml` (60m soak).
+  - **Phase 6 Completion Pass:**
+  - `182b7c5` — Added `EmbeddingService.evict(text)`; `PersistentMemoryService.erase_memory()` evicts the erased content vector and `erase_tenant()` clears the embedding cache (`test_embedding_lru_cache.py`).
+  - `28b7318` — Added indexed bounded `list_scoped_memories(tenant_id, scope, status, limit)` on `SQLiteMemoryRepository`/`PersistentMemoryService`, eliminating full-table scans on `GET /v1/memories`, `/stats`, `/graph`, `api/orchestrator.py` (limit `200`), and `dreaming/orchestrator.py`. Measured at `100k` rows (`50` tenants, `135.9 MB`): **`p50=1,269.69ms / p95=2,217.57ms` → `p50=2.33ms / p95=2.53ms` (`876x` faster p95)**.
+  - `feaff6c` — Upgraded `tests/load/run_benchmark.py` for embedded Qdrant + real `all-MiniLM-L6-v2` + stub `ChatProvider` (`>=99%` per-endpoint gate, `retrieval_modes`, `embedding_cache` hit rate, `--unique-queries`). Recorded `docs/load_embedded_hybrid.json`: `697` reqs, `0` errors (`100%` on all 3 endpoints), `46.36 rps`, `hybrid: 414`, cache hit rate `62.54%`, retrieve `p95=146.76ms`, ingest `p95=51.41ms`, chat `p95=488.54ms`, queue `0-1`, RSS flat `495.64 MB`.
+  - `3e835bf` — Rewrote `docs/SLOS.md` strictly with measured numbers, explicitly marking unmeasured live 60m soak / 1M live stack / unique-query 10m steady & spike as `unmeasured`.
+  - `af95e5f` — Added mid-run Qdrant stop/restart fault injection to `.github/workflows/load-soak.yml`.
 
 ### Remaining Phases (Not Yet Started)
 - **Phase 6:** Performance & Scale (SLOs, load/soak tests, profiling, Dream pairwise candidate bounding, embedding LRU cache, scale-out path).
