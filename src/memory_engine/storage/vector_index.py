@@ -158,6 +158,35 @@ class VectorIndex:
             offset = next_offset
         return ids
 
+    def list_memory_signatures(self) -> dict[str, tuple[int, str, str]]:
+        """Return {memory_id: (version, status, content_sha256)} for drift detection."""
+        import hashlib
+
+        sigs: dict[str, tuple[int, str, str]] = {}
+        offset = None
+        while True:
+            points, next_offset = self.client.scroll(
+                collection_name=self.collection_name,
+                with_payload=["memory_id", "version", "status", "content"],
+                limit=500,
+                offset=offset,
+            )
+            for p in points:
+                pl = p.payload or {}
+                mid = pl.get("memory_id")
+                if not mid:
+                    continue
+                content = str(pl.get("content") or "")
+                sigs[str(mid)] = (
+                    int(pl.get("version") or 0),
+                    str(pl.get("status") or ""),
+                    hashlib.sha256(content.encode("utf-8")).hexdigest(),
+                )
+            if next_offset is None or not points:
+                break
+            offset = next_offset
+        return sigs
+
     def search(
         self,
         query: str,

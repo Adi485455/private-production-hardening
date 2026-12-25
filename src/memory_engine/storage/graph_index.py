@@ -318,6 +318,25 @@ class GraphIndex:
         result = self.graph.query("MATCH (m:Memory) RETURN m.memory_id AS memory_id")
         return {str(row[0]) for row in result.result_set if row and row[0]}
 
+    def list_memory_signatures(self) -> dict[str, tuple[int, str, str]]:
+        """Return {memory_id: (version, status, content_sha256)} for drift detection."""
+        import hashlib
+
+        result = self.graph.query(
+            "MATCH (m:Memory) RETURN m.memory_id, m.version, m.status, m.content"
+        )
+        sigs: dict[str, tuple[int, str, str]] = {}
+        for row in result.result_set:
+            if not row or not row[0]:
+                continue
+            content = str(row[3] or "")
+            sigs[str(row[0])] = (
+                int(row[1] or 0),
+                str(row[2] or ""),
+                hashlib.sha256(content.encode("utf-8")).hexdigest(),
+            )
+        return sigs
+
     def close(self) -> None:
         """Close the underlying graph connection when supported."""
         database = getattr(self.graph, "connection", None)

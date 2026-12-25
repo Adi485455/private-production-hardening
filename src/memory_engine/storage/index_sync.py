@@ -208,22 +208,45 @@ class IndexSynchronizer:
             results=tuple(results),
         )
 
+    @staticmethod
+    def _memory_signature(memory: Memory) -> tuple[int, str, str]:
+        import hashlib
+
+        return (
+            int(memory.version),
+            memory.status.value,
+            hashlib.sha256(memory.content.encode("utf-8")).hexdigest(),
+        )
+
     def reconcile(self, *, force_reindex: bool = False) -> ReconciliationResult:
         """Reconcile canonical memories, prune orphan derived entries, and sync Dream relationships.
 
-        By default only memories missing from either derived index are re-upserted,
-        avoiding O(N) re-embedding and CPU saturation on every periodic reconcile tick.
-        Pass ``force_reindex=True`` to unconditionally rebuild every memory.
+        Compares each canonical memory's ``(version, status, content_sha256)``
+        against both derived indexes so missing OR stale entries (content,
+        redaction, status, or version drift) are repaired without re-embedding
+        unchanged memories on every tick. Pass ``force_reindex=True`` to rebuild all.
         """
         memories = self.canonical_source.list_memories()
         valid_ids = {str(m.memory_id) for m in memories}
 
+        vec_sigs_fn = getattr(self.vector_index, "list_memory_signatures", None)
+        graph_sigs_fn = getattr(self.graph_index, "list_memory_signatures", None)
         list_vec_ids = getattr(self.vector_index, "list_memory_ids", None)
         list_graph_ids = getattr(self.graph_index, "list_memory_ids", None)
-        vector_ids = list_vec_ids() if list_vec_ids is not None else None
-        graph_ids = list_graph_ids() if list_graph_ids is not None else None
 
-        if not force_reindex and vector_ids is not None and graph_ids is not None:
+        vec_sigs = vec_sigs_fn() if vec_sigs_fn is not None else None
+        graph_sigs = graph_sigs_fn() if graph_sigs_fn is not None else None
+        vector_ids = set(vec_sigs.keys()) if vec_sigs is not None else (list_vec_ids() if list_vec_ids is not None else None)
+        graph_ids = set(graph_sigs.keys()) if graph_sigs is not None else (list_graph_ids() if list_graph_ids is not None else None)
+
+        if not force_reindex and vec_sigs is not None and graph_sigs is not None:
+            to_sync = []
+            for m in memories:
+                mid = str(m.memory_id)
+                expected = self._memory_signature(m)
+                if vec_sigs.get(mid) != expected or graph_sigs.get(mid) != expected:
+                    to_sync.append(m)
+        elif not force_reindex and vector_ids is not None and graph_ids is not None:
             synced_ids = vector_ids & graph_ids
             to_sync = [m for m in memories if str(m.memory_id) not in synced_ids]
         else:

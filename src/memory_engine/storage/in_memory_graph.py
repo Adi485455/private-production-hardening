@@ -229,3 +229,17 @@ class EmbeddedGraphIndex:
         """Return all memory_ids currently present in the embedded graph."""
         with self._lock:
             return set(self._memories.keys())
+
+    def list_memory_signatures(self) -> dict[str, tuple[int, str, str]]:
+        """Return {memory_id: (version, status, content_sha256)} for drift detection."""
+        import hashlib
+
+        with self._lock:
+            return {
+                mid: (
+                    int(m.get("version") or 0),
+                    str(m.get("status") or ""),
+                    hashlib.sha256(str(m.get("content") or "").encode("utf-8")).hexdigest(),
+                )
+                for mid, m in self._memories.items()
+            }
