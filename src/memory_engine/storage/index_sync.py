@@ -208,16 +208,32 @@ class IndexSynchronizer:
             results=tuple(results),
         )
 
-    def reconcile(self) -> ReconciliationResult:
-        """Reindex canonical memories, prune orphan derived entries, and sync Dream relationships."""
+    def reconcile(self, *, force_reindex: bool = False) -> ReconciliationResult:
+        """Reconcile canonical memories, prune orphan derived entries, and sync Dream relationships.
+
+        By default only memories missing from either derived index are re-upserted,
+        avoiding O(N) re-embedding and CPU saturation on every periodic reconcile tick.
+        Pass ``force_reindex=True`` to unconditionally rebuild every memory.
+        """
         memories = self.canonical_source.list_memories()
         valid_ids = {str(m.memory_id) for m in memories}
-        results = [self.sync_memory(memory) for memory in memories]
+
+        list_vec_ids = getattr(self.vector_index, "list_memory_ids", None)
+        list_graph_ids = getattr(self.graph_index, "list_memory_ids", None)
+        vector_ids = list_vec_ids() if list_vec_ids is not None else None
+        graph_ids = list_graph_ids() if list_graph_ids is not None else None
+
+        if not force_reindex and vector_ids is not None and graph_ids is not None:
+            synced_ids = vector_ids & graph_ids
+            to_sync = [m for m in memories if str(m.memory_id) not in synced_ids]
+        else:
+            to_sync = list(memories)
+
+        results = [self.sync_memory(memory) for memory in to_sync]
 
         # Prune orphan vector entries absent from canonical SQLite
-        list_vec_ids = getattr(self.vector_index, "list_memory_ids", None)
-        if list_vec_ids is not None:
-            for orphan_id in sorted(list_vec_ids() - valid_ids):
+        if vector_ids is not None:
+            for orphan_id in sorted(vector_ids - valid_ids):
                 try:
                     self.vector_index.delete(orphan_id)
                 except Exception as exc:
@@ -229,10 +245,9 @@ class IndexSynchronizer:
                     ))
 
         # Prune orphan graph nodes absent from canonical SQLite
-        list_graph_ids = getattr(self.graph_index, "list_memory_ids", None)
         del_graph_mem = getattr(self.graph_index, "delete_memory", None)
-        if list_graph_ids is not None and del_graph_mem is not None:
-            for orphan_id in sorted(list_graph_ids() - valid_ids):
+        if graph_ids is not None and del_graph_mem is not None:
+            for orphan_id in sorted(graph_ids - valid_ids):
                 try:
                     del_graph_mem(orphan_id)
                 except Exception as exc:
