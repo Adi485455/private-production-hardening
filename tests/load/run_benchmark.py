@@ -214,6 +214,7 @@ def run_benchmark(
     enable_indexing: bool = False,
     stub_chat: bool = False,
     unique_queries: bool = False,
+    out_path: Path | None = None,
 ) -> dict[str, object]:
     tmp_ctx = tempfile.TemporaryDirectory() if url is None else None
     data_dir: Path | None = None
@@ -487,14 +488,60 @@ def run_benchmark(
         outside_fault = _summarize_window("outside_fault")
         inside_fault = _summarize_window("inside_fault")
 
-        rss_summary = check_rss_growth(
-            resource_samples,
-            source=rss_source,
-            max_growth_pct=max_rss_growth_pct,
-            min_growth_mb=min_rss_growth_mb,
-        )
+        gate_failures: list[str] = []
+        try:
+            rss_summary = check_rss_growth(
+                resource_samples,
+                source=rss_source,
+                max_growth_pct=max_rss_growth_pct,
+                min_growth_mb=min_rss_growth_mb,
+            )
+        except AssertionError as exc:
+            gate_failures.append(str(exc))
+            vals = [float(s["rss_mb"]) for s in resource_samples if float(s.get("rss_mb", -1.0)) > 0]
+            first_mb = vals[0] if vals else None
+            baseline_mb = (vals[1] if len(vals) >= 4 else vals[0]) if vals else None
+            last_mb = vals[-1] if vals else None
+            growth_mb = round(last_mb - baseline_mb, 2) if (last_mb is not None and baseline_mb is not None) else None
+            growth_pct = (
+                round((growth_mb / max(baseline_mb, 1e-6)) * 100.0, 2)
+                if (growth_mb is not None and baseline_mb is not None)
+                else None
+            )
+            rss_summary = {
+                "source": rss_source,
+                "first_mb": round(first_mb, 2) if first_mb is not None else None,
+                "baseline_mb": round(baseline_mb, 2) if baseline_mb is not None else None,
+                "last_mb": round(last_mb, 2) if last_mb is not None else None,
+                "max_mb": round(max(vals), 2) if vals else None,
+                "growth_mb": growth_mb,
+                "growth_pct": growth_pct,
+            }
+
         error_rate = total_errors / max(total_requests, 1)
         overall_p95 = _percentile(all_samples, 95)
+        # Enforce error-rate and p95 thresholds strictly on outside_fault (steady) traffic.
+        gate_err = float(outside_fault["error_rate"])
+        gate_p95 = float(outside_fault["p95_ms"])
+        status_by_ep_dict = {k: dict(v) for k, v in sorted(status_codes_by_ep.items())}
+        if max_error_rate is not None and gate_err > max_error_rate:
+            gate_failures.append(
+                f"Outside-fault error rate {gate_err:.4f} exceeded threshold {max_error_rate:.4f} "
+                f"(status_codes_by_endpoint={status_by_ep_dict}, sample_error={sample_error})"
+            )
+        if max_p95_ms is not None and gate_p95 > max_p95_ms:
+            gate_failures.append(
+                f"Outside-fault p95 {gate_p95:.2f}ms exceeded threshold {max_p95_ms:.2f}ms "
+                f"(endpoint_p95_ms={outside_fault['endpoint_p95_ms']})"
+            )
+        for ep, stats in per_endpoint.items():
+            if float(stats["success_rate"]) < min_endpoint_success_rate:
+                gate_failures.append(
+                    f"Endpoint {ep} success rate {stats['success_rate']:.4f} "
+                    f"below minimum {min_endpoint_success_rate:.4f} "
+                    f"(status_codes={dict(status_codes)}, sample_error={sample_error})"
+                )
+
         result = {
             "env": {
                 "git_sha": _git_sha(),
@@ -531,6 +578,7 @@ def run_benchmark(
             "outside_fault": outside_fault,
             "inside_fault": inside_fault,
             "rss_summary": rss_summary,
+            "gate_failures": gate_failures,
             "retrieval_modes": dict(retrieval_modes),
             "status_codes": dict(status_codes),
             "status_codes_by_endpoint": {k: dict(v) for k, v in sorted(status_codes_by_ep.items())},
@@ -540,26 +588,12 @@ def run_benchmark(
             "resources": resource_samples,
         }
 
-        # Enforce error-rate and p95 thresholds strictly on outside_fault (steady) traffic.
-        gate_err = float(outside_fault["error_rate"])
-        gate_p95 = float(outside_fault["p95_ms"])
-        if max_error_rate is not None and gate_err > max_error_rate:
-            raise AssertionError(
-                f"Outside-fault error rate {gate_err:.4f} exceeded threshold {max_error_rate:.4f} "
-                f"(status_codes_by_endpoint={result['status_codes_by_endpoint']}, sample_error={sample_error})"
-            )
-        if max_p95_ms is not None and gate_p95 > max_p95_ms:
-            raise AssertionError(
-                f"Outside-fault p95 {gate_p95:.2f}ms exceeded threshold {max_p95_ms:.2f}ms "
-                f"(endpoint_p95_ms={outside_fault['endpoint_p95_ms']})"
-            )
-        for ep, stats in per_endpoint.items():
-            if float(stats["success_rate"]) < min_endpoint_success_rate:
-                raise AssertionError(
-                    f"Endpoint {ep} success rate {stats['success_rate']:.4f} "
-                    f"below minimum {min_endpoint_success_rate:.4f} "
-                    f"(status_codes={dict(status_codes)}, sample_error={sample_error})"
-                )
+        if out_path is not None:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+
+        if gate_failures:
+            raise AssertionError("Load benchmark gate failure(s):\n- " + "\n- ".join(gate_failures))
         return result
     finally:
         if client is not None:
@@ -617,11 +651,9 @@ def main() -> int:
         enable_indexing=args.enable_indexing,
         stub_chat=args.stub_chat,
         unique_queries=args.unique_queries,
+        out_path=args.out,
     )
     text = json.dumps(result, indent=2)
-    if args.out is not None:
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(text + "\n", encoding="utf-8")
     print(text)
     return 0
 

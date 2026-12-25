@@ -51,9 +51,12 @@ class PersistentMemoryService:
                 repository.root
             )
 
-        # Restore existing memories without creating synthetic events.
-        for memory in self.repository.list_memories():
-            self.manager._memories[memory.memory_id] = memory
+        # Restore existing memories into in-memory manager only for non-SQLite stores.
+        # In SQLite mode, SQLite is the single source of truth; keeping a full copy
+        # in manager._memories creates an unbounded write-only memory leak.
+        if not self._sqlite_mode:
+            for memory in self.repository.list_memories():
+                self.manager._memories[memory.memory_id] = memory
 
     def list_events(self) -> tuple[MemoryDomainEvent, ...]:
         """Return durable domain events."""
@@ -96,8 +99,7 @@ class PersistentMemoryService:
             else:
                 self.repository.create(memory)
                 self.event_store.append(event)
-
-            self.manager._memories[memory.memory_id] = memory
+                self.manager._memories[memory.memory_id] = memory
 
             if self.index_synchronizer is not None:
                 try:
@@ -159,8 +161,9 @@ class PersistentMemoryService:
                 self.supersede(superseded_memory_id, expected_version=expected_version)
                 return memory
 
-            self.manager._memories[memory.memory_id] = memory
-            self.manager._memories[superseded_memory_id] = superseded
+            if not self._sqlite_mode:
+                self.manager._memories[memory.memory_id] = memory
+                self.manager._memories[superseded_memory_id] = superseded
             if self.index_synchronizer is not None:
                 for changed in (memory, superseded):
                     try:
@@ -300,7 +303,8 @@ class PersistentMemoryService:
                 )
                 self.event_store.append(event)
 
-            self.manager._memories[memory_id] = updated
+            if not self._sqlite_mode:
+                self.manager._memories[memory_id] = updated
             if self.index_synchronizer is not None:
                 try:
                     self.index_synchronizer.sync_memory(updated)
@@ -346,7 +350,8 @@ class PersistentMemoryService:
                     expected_version=expected_version,
                 )
                 self.event_store.append(event)
-            self.manager._memories[memory_id] = reinforced
+            if not self._sqlite_mode:
+                self.manager._memories[memory_id] = reinforced
             if self.index_synchronizer is not None:
                 try:
                     self.index_synchronizer.sync_memory(reinforced)
@@ -694,7 +699,8 @@ class PersistentMemoryService:
                 )
                 self.event_store.append(event)
 
-            self.manager._memories[memory_id] = updated
+            if not self._sqlite_mode:
+                self.manager._memories[memory_id] = updated
 
             if self.index_synchronizer is not None:
                 try:
