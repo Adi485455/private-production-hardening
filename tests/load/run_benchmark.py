@@ -183,10 +183,16 @@ def _index_queue_depth(data_dir: Path | None) -> int:
         conn.close()
 
 
-def _sample_resources(data_dir: Path | None, container_name: str | None = None) -> dict[str, object]:
+def _sample_resources(
+    data_dir: Path | None,
+    container_name: str | None = None,
+    *,
+    memories_stored: int = 0,
+) -> dict[str, object]:
     return {
         "ts": datetime.now(timezone.utc).isoformat(),
         "rss_mb": _rss_mb(container_name),
+        "memories_stored": memories_stored,
         "open_fds": _open_fds(),
         "threads": threading.active_count(),
         "wal_bytes": _wal_bytes(data_dir),
@@ -322,12 +328,13 @@ def run_benchmark(
         window_errors: dict[str, int] = {"outside_fault": 0, "inside_fault": 0}
         total_requests = 0
         total_errors = 0
+        memories_stored = 0
         lock = threading.Lock()
         rss_source = f"container:{container_name}" if container_name else "self_process"
-        resource_samples: list[dict[str, object]] = [_sample_resources(data_dir, container_name)]
+        resource_samples: list[dict[str, object]] = [_sample_resources(data_dir, container_name, memories_stored=0)]
 
         def _do_one(rng: random.Random) -> None:
-            nonlocal total_requests, total_errors, sample_error, expected_chat_503
+            nonlocal total_requests, total_errors, sample_error, expected_chat_503, memories_stored
             entry = rng.choice(tenant_keys) if tenant_keys else {"api_key": "", "tenant_id": "default"}
             headers = {"X-API-Key": entry["api_key"]} if entry.get("api_key") else {}
             base_q = rng.choice(_QUERIES)
@@ -396,6 +403,8 @@ def run_benchmark(
                 status_codes_by_ep[endpoint][code_key] += 1
                 if is_expected_chat_503:
                     expected_chat_503 += 1
+                if ok and endpoint == "POST /v1/memories":
+                    memories_stored += 1
                 if mode_seen is not None:
                     retrieval_modes[mode_seen] += 1
                 if not ok:
@@ -410,9 +419,11 @@ def run_benchmark(
         stop_sampler = threading.Event()
 
         def _sampler() -> None:
-            interval = max(1.0, min(10.0, duration_seconds / 6.0))
+            interval = max(1.0, min(30.0, duration_seconds / 6.0))
             while not stop_sampler.wait(interval):
-                resource_samples.append(_sample_resources(data_dir, container_name))
+                with lock:
+                    stored_now = memories_stored
+                resource_samples.append(_sample_resources(data_dir, container_name, memories_stored=stored_now))
 
         sampler_t = threading.Thread(target=_sampler, daemon=True)
         sampler_t.start()
@@ -440,7 +451,9 @@ def run_benchmark(
 
         stop_sampler.set()
         sampler_t.join(timeout=5)
-        resource_samples.append(_sample_resources(data_dir, container_name))
+        with lock:
+            stored_final = memories_stored
+        resource_samples.append(_sample_resources(data_dir, container_name, memories_stored=stored_final))
         if http_client is not None:
             http_client.close()
 

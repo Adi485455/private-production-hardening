@@ -37,6 +37,7 @@ jobs:
           export SMOKE_API_KEY SMOKE_METRICS_TOKEN
           printf "%s" "$SMOKE_METRICS_TOKEN" > .ci_metrics_token
           cleanup() {
+            docker compose -f compose.yaml -f compose.ci-test.yaml logs --no-color api > api-container.log 2>&1 || true
             docker compose -f compose.yaml -f compose.ci-test.yaml down -v >/dev/null 2>&1 || true
             rm -f .ci_metrics_token /tmp/load_soak_keys.json
           }
@@ -76,8 +77,7 @@ jobs:
             --max-error-rate 0.01 --max-p95-ms 500 \
             --min-endpoint-success-rate 0.99 \
             --out load-soak-result.json; then
-            echo "ERROR: load-soak benchmark failed — dumping API container logs (no env/keys):"
-            docker compose -f compose.yaml -f compose.ci-test.yaml logs --no-color --tail=200 api || true
+            echo "ERROR: load-soak benchmark failed — see api-container.log artifact"
             wait "$FAULT_PID" || true
             exit 1
           fi
@@ -86,4 +86,6 @@ jobs:
         if: always()
         with:
           name: load-soak-result
-          path: load-soak-result.json
+          path: |
+            load-soak-result.json
+            api-container.log
