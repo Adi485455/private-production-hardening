@@ -7,6 +7,8 @@ from functools import lru_cache
 import hashlib
 import inspect
 import os
+import threading
+import time
 from threading import RLock
 
 import numpy as np
@@ -49,6 +51,14 @@ class EmbeddingService:
         self._cache: OrderedDict[str, list[float]] = OrderedDict()
         self._cache_hits = 0
         self._cache_misses = 0
+        self._local = threading.local()
+
+    def last_timings_ms(self) -> dict[str, float]:
+        """Return this thread's most recent embed() lock-wait and encode durations (ms)."""
+        return {
+            "embed_lock_wait_ms": round(float(getattr(self._local, "lock_wait_ms", 0.0)), 3),
+            "embed_encode_ms": round(float(getattr(self._local, "encode_ms", 0.0)), 3),
+        }
 
     @staticmethod
     def _cache_key(text: str) -> str:
@@ -117,16 +127,23 @@ class EmbeddingService:
         key = self._cache_key(text)
         cached = self._cache_get(key)
         if cached is not None:
+            self._local.lock_wait_ms = 0.0
+            self._local.encode_ms = 0.0
             return cached
 
         model = self._get_model()
 
+        t_wait = time.perf_counter()
         with self._lock:
+            t_acquired = time.perf_counter()
             vector = model.encode(
                 text,
                 normalize_embeddings=True,
                 convert_to_numpy=True,
             )
+            t_done = time.perf_counter()
+        self._local.lock_wait_ms = (t_acquired - t_wait) * 1000.0
+        self._local.encode_ms = (t_done - t_acquired) * 1000.0
 
         result = np.asarray(vector, dtype=np.float32)
 

@@ -146,6 +146,7 @@ class MemoryRetrieveResponse(BaseModel):
     context_tokens_estimate: int = 0
     retrieval_mode: str = "hybrid"
     degraded_reasons: list[str] = Field(default_factory=list)
+    stage_timings_ms: dict[str, float] = Field(default_factory=dict)
 
 
 class ConversationIngestRequest(BaseModel):
@@ -247,4 +248,5 @@ class ChatResponse(BaseModel):
     ingestion_status: str = "stored"
     retrieval_mode: str = "hybrid"
     degraded_reasons: list[str] = Field(default_factory=list)
+    stage_timings_ms: dict[str, float] = Field(default_factory=dict)
 

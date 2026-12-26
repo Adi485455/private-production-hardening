@@ -318,6 +318,7 @@ def run_benchmark(
         status_codes_by_ep: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
         sample_error: dict[str, object] | None = None
         retrieval_modes: dict[str, int] = defaultdict(int)
+        stage_timing_samples: dict[str, list[float]] = defaultdict(list)
         expected_chat_503 = 0
         # Split samples into outside_fault vs inside_fault when a fault window is declared.
         window_latencies: dict[str, dict[str, list[float]]] = {
@@ -368,6 +369,7 @@ def run_benchmark(
             ok = False
             is_expected_chat_503 = False
             mode_seen: str | None = None
+            stage_seen: dict[str, float] | None = None
             code_key = "exc"
             err_body: str | None = None
             try:
@@ -386,7 +388,11 @@ def run_benchmark(
                     err_body = resp.text[:240]
                 if endpoint == "POST /v1/memories/retrieve" and resp.status_code == 200:
                     try:
-                        mode_seen = str(resp.json().get("retrieval_mode", "unknown"))
+                        j = resp.json()
+                        mode_seen = str(j.get("retrieval_mode", "unknown"))
+                        st = j.get("stage_timings_ms")
+                        if isinstance(st, dict):
+                            stage_seen = {str(k): float(v) for k, v in st.items()}
                     except Exception:
                         mode_seen = "unknown"
             except Exception as exc:
@@ -407,6 +413,9 @@ def run_benchmark(
                     memories_stored += 1
                 if mode_seen is not None:
                     retrieval_modes[mode_seen] += 1
+                if stage_seen is not None:
+                    for sk, sv in stage_seen.items():
+                        stage_timing_samples[sk].append(sv)
                 if not ok:
                     errors[endpoint] += 1
                     window_errors[win] += 1
@@ -593,6 +602,16 @@ def run_benchmark(
             "rss_summary": rss_summary,
             "gate_failures": gate_failures,
             "retrieval_modes": dict(retrieval_modes),
+            "retrieve_stage_timings_ms": {
+                k: {
+                    "count": len(vals),
+                    "p50_ms": _percentile(vals, 50),
+                    "p95_ms": _percentile(vals, 95),
+                    "p99_ms": _percentile(vals, 99),
+                    "mean_ms": round(sum(vals) / max(len(vals), 1), 2),
+                }
+                for k, vals in sorted(stage_timing_samples.items())
+            },
             "status_codes": dict(status_codes),
             "status_codes_by_endpoint": {k: dict(v) for k, v in sorted(status_codes_by_ep.items())},
             "sample_error": sample_error,

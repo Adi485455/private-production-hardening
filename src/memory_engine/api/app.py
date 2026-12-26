@@ -1240,6 +1240,7 @@ def retrieve_memories(
         context_tokens_estimate=output.context_tokens_estimate,
         retrieval_mode=output.retrieval_mode,
         degraded_reasons=list(output.degraded_reasons),
+        stage_timings_ms=dict(output.stage_timings_ms),
     )
 
 

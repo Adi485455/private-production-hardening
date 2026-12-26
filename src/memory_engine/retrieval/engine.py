@@ -82,6 +82,7 @@ class RetrievalOutput:
     context_tokens_estimate: int
     retrieval_mode: str = "hybrid"
     degraded_reasons: tuple[str, ...] = ()
+    stage_timings_ms: dict[str, float] = field(default_factory=dict)
 
 
 class RetrievalEngine:
@@ -118,16 +119,27 @@ class RetrievalEngine:
         """Run hybrid vector + graph retrieval with deadlines, circuit breakers, and SQLite verification."""
         now = at_time or datetime.now(timezone.utc)
         max_context_tokens = min(max_context_tokens, configured_max_context_tokens())
+        t_total_start = time.perf_counter()
         deadline_at = time.monotonic() + configured_retrieval_deadline_seconds()
         candidate_limit = max(limit * 3, 20)
         degraded_reasons: list[str] = []
         vector_ok = False
         graph_ok = False
+        timings_ms: dict[str, float] = {
+            "vector_ms": 0.0,
+            "embed_lock_wait_ms": 0.0,
+            "embed_encode_ms": 0.0,
+            "graph_ms": 0.0,
+            "lexical_ms": 0.0,
+            "sqlite_ms": 0.0,
+            "ranking_ms": 0.0,
+        }
 
         # 1. Semantic vector seeds (bounded timeout + circuit breaker)
         vector_ranks: dict[str, int] = {}
         vector_scores: dict[str, float] = {}
         if self.vector_index is not None:
+            t_vec = time.perf_counter()
             vec_cb = get_retrieval_breaker("vector")
             remaining = deadline_at - time.monotonic()
             stage_timeout = min(configured_qdrant_timeout_seconds(), remaining)
@@ -143,7 +155,16 @@ class RetrievalEngine:
                     }
                     if "tenant_id" in inspect.signature(self.vector_index.search).parameters:
                         vec_kwargs["tenant_id"] = tenant_id
-                    seeds = _submit_bounded(self.vector_index.search, query, timeout=stage_timeout, **vec_kwargs)
+                    def _run_vec():
+                        res = self.vector_index.search(query, **vec_kwargs)
+                        emb_svc = getattr(self.vector_index, "embedding_service", None)
+                        t_emb = emb_svc.last_timings_ms() if emb_svc is not None and hasattr(emb_svc, "last_timings_ms") else None
+                        return res, t_emb
+
+                    seeds, emb_t = _submit_bounded(_run_vec, timeout=stage_timeout)
+                    if isinstance(emb_t, dict):
+                        timings_ms["embed_lock_wait_ms"] = float(emb_t.get("embed_lock_wait_ms", 0.0))
+                        timings_ms["embed_encode_ms"] = float(emb_t.get("embed_encode_ms", 0.0))
                     vec_cb.record_success()
                     vector_ok = True
                     for idx, row in enumerate(seeds, start=1):
@@ -166,10 +187,12 @@ class RetrievalEngine:
                             vec_cb.record_failure()
                         degraded_reasons.append(f"vector_unavailable:{type(exc).__name__}")
                     logger.warning("Vector search degraded to fallback (%s)", type(exc).__name__)
+            timings_ms["vector_ms"] = round((time.perf_counter() - t_vec) * 1000.0, 3)
 
         # 2. Graph expansion (bounded timeout + circuit breaker)
         graph_ranks: dict[str, int] = {}
         if self.graph_index is not None:
+            t_graph = time.perf_counter()
             graph_cb = get_retrieval_breaker("graph")
             remaining = deadline_at - time.monotonic()
             stage_timeout = min(configured_falkordb_timeout_seconds(), remaining)
@@ -223,11 +246,13 @@ class RetrievalEngine:
                             graph_cb.record_failure()
                         degraded_reasons.append(f"graph_unavailable:{type(exc).__name__}")
                     logger.warning("Graph expansion degraded (%s)", type(exc).__name__)
+            timings_ms["graph_ms"] = round((time.perf_counter() - t_graph) * 1000.0, 3)
 
         # 3. Lexical fallback if indexes are unavailable or disabled
         all_ids = list(dict.fromkeys([*vector_ranks.keys(), *graph_ranks.keys()]))
         used_lexical = False
         if not all_ids and (self.vector_index is None or not vector_ok):
+            t_lex = time.perf_counter()
             used_lexical = True
             q_tokens = {w for w in query.casefold().split() if len(w) > 2}
             scored_fallback: list[tuple[float, str]] = []
@@ -243,6 +268,7 @@ class RetrievalEngine:
                 vector_ranks[mid] = idx
                 vector_scores[mid] = sc
             all_ids = [mid for _, mid in scored_fallback[:limit]]
+            timings_ms["lexical_ms"] = round((time.perf_counter() - t_lex) * 1000.0, 3)
 
         if used_lexical:
             retrieval_mode = "lexical"
@@ -256,6 +282,7 @@ class RetrievalEngine:
             retrieval_mode = "lexical"
 
         # 4. Verify in canonical SQLite & compute RRF + importance/confidence score
+        t_sqlite = time.perf_counter()
         scored_items: list[tuple[float, RankedMemoryResult]] = []
         for mid in all_ids:
             try:
@@ -320,6 +347,8 @@ class RetrievalEngine:
                 )
             )
 
+        timings_ms["sqlite_ms"] = round((time.perf_counter() - t_sqlite) * 1000.0, 3)
+        t_rank = time.perf_counter()
         scored_items.sort(key=lambda pair: pair[0], reverse=True)
         top_results = tuple(item for _, item in scored_items[:limit])
 
@@ -357,6 +386,8 @@ class RetrievalEngine:
         )
         raw_tokens = max(1, all_scope_chars // 4)
         ctx_tokens = max(0, len(context) // 4)
+        timings_ms["ranking_ms"] = round((time.perf_counter() - t_rank) * 1000.0, 3)
+        timings_ms["total_ms"] = round((time.perf_counter() - t_total_start) * 1000.0, 3)
 
         try:
             from memory_engine.api.observability import METRICS
@@ -375,6 +406,7 @@ class RetrievalEngine:
             context_tokens_estimate=ctx_tokens,
             retrieval_mode=retrieval_mode,
             degraded_reasons=tuple(degraded_reasons),
+            stage_timings_ms=timings_ms,
         )
 
     def _get_tenant_memory(self, memory_id: MemoryId, tenant_id: str) -> Any:

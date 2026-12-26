@@ -1,0 +1,114 @@
+name: Load Diagnose (manual, Compose stack 1k vs 10k @ 1w & 8w)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    name: Diagnose retrieve stage timings and memory breakdown
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install httpx for HTTP load runner
+        run: pip install --quiet httpx
+      - name: Run 1k & 10k diagnostic matrix (1 worker and 8 workers) with memory snapshots
+        run: |
+          set -euo pipefail
+          mkdir -p diag_out
+          SMOKE_API_KEY="$(openssl rand -hex 24)"
+          SMOKE_METRICS_TOKEN="$(openssl rand -hex 24)"
+          echo "::add-mask::$SMOKE_API_KEY"
+          echo "::add-mask::$SMOKE_METRICS_TOKEN"
+          export SMOKE_API_KEY SMOKE_METRICS_TOKEN
+          printf "%s" "$SMOKE_METRICS_TOKEN" > .ci_metrics_token
+
+          snapshot() {
+            local label="$1"
+            {
+              echo "=== SNAPSHOT: $label ($(date -u +%Y-%m-%dT%H:%M:%SZ)) ==="
+              docker stats --no-stream --format "{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.PIDs}}" || true
+              docker exec cognitive-memory-api sh -c 'grep -E "VmRSS|VmHWM|VmData|VmSize|Threads" /proc/1/status 2>/dev/null || true' || true
+              docker exec cognitive-memory-api sh -c 'ls -lh /app/.memory_data/memories.sqlite3* 2>/dev/null || true' || true
+            } | tee -a diag_out/memory_breakdown.txt
+          }
+
+          cleanup() {
+            docker compose -f compose.yaml -f compose.ci-test.yaml logs --no-color api > diag_out/api-container.log 2>&1 || true
+            docker compose -f compose.yaml -f compose.ci-test.yaml down -v >/dev/null 2>&1 || true
+            rm -f .ci_metrics_token /tmp/diag_keys.json
+          }
+          trap cleanup EXIT
+
+          docker compose -f compose.yaml -f compose.ci-test.yaml up -d --build
+          READY=0
+          for i in $(seq 1 90); do
+            if curl -sf http://127.0.0.1:8000/ready >/dev/null 2>&1; then
+              READY=1; break
+            fi
+            sleep 2
+          done
+          [ "$READY" = "1" ] || { echo "ERROR: /ready never returned 200"; exit 1; }
+          python -c "import json, os; open('/tmp/diag_keys.json','w').write(json.dumps([{'tenant_id':'diag','api_key':os.environ['SMOKE_API_KEY']}]))"
+
+          seed_http() {
+            local target="$1"
+            local already="$2"
+            python - "$target" "$already" <<'PY'
+          import concurrent.futures, json, os, sys, httpx
+          target, already = int(sys.argv[1]), int(sys.argv[2])
+          need = max(0, target - already)
+          key = os.environ["SMOKE_API_KEY"]
+          def _put(i):
+              with httpx.Client(timeout=15.0) as c:
+                  r = c.post(
+                      "http://127.0.0.1:8000/v1/memories",
+                      headers={"X-API-Key": key},
+                      json={"content": f"diag mem {i}: distributed systems rust qdrant falkordb", "source": "diag", "scope": "user"},
+                  )
+                  assert r.status_code == 201, (r.status_code, r.text[:120])
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+              list(pool.map(_put, range(already, already + need)))
+          print(f"Seeded {need} memories (total={target})")
+          PY
+          }
+
+          snapshot "before_seed"
+          seed_http 1000 0
+          sleep 5
+          snapshot "after_1k_seed"
+
+          python -m tests.load.run_benchmark --mode steady --duration 120 --workers 1 \
+            --url http://127.0.0.1:8000 --keys-file /tmp/diag_keys.json \
+            --container-name cognitive-memory-api --out diag_out/1k_1w.json || true
+          snapshot "after_1k_1w"
+
+          python -m tests.load.run_benchmark --mode steady --duration 120 --workers 8 \
+            --url http://127.0.0.1:8000 --keys-file /tmp/diag_keys.json \
+            --container-name cognitive-memory-api --out diag_out/1k_8w.json || true
+          snapshot "after_1k_8w"
+
+          seed_http 10000 1000
+          sleep 10
+          snapshot "after_10k_seed"
+
+          python -m tests.load.run_benchmark --mode steady --duration 120 --workers 1 \
+            --url http://127.0.0.1:8000 --keys-file /tmp/diag_keys.json \
+            --container-name cognitive-memory-api --out diag_out/10k_1w.json || true
+          snapshot "after_10k_1w"
+
+          python -m tests.load.run_benchmark --mode steady --duration 120 --workers 8 \
+            --url http://127.0.0.1:8000 --keys-file /tmp/diag_keys.json \
+            --container-name cognitive-memory-api --out diag_out/10k_8w.json || true
+          snapshot "after_10k_8w"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-diagnose-report
+          path: diag_out/
