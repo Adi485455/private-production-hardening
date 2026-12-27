@@ -57,10 +57,20 @@ def test_retrieve_bounds_and_batches_shared_entity_candidates(tmp_path: Path) ->
         if i == 0:
             for e in entities:
                 graph.upsert_entity(e)
-        if i == 0:
+        if i == 10:
             target_id = str(mem.memory_id)
         if i < 25:
             vec_hits.append({"memory_id": str(mem.memory_id), "score": 0.99 - i * 0.01})
+
+    # Give target_id (just outside expand_from_memories' top-10 seed_set) a direct
+    # RELATED_TO link from vec_hits[0] so it deterministically receives graph_rank=1.
+    assert target_id is not None
+    graph.upsert_memory_relationship(
+        vec_hits[0]["memory_id"],
+        target_id,
+        relation_type="supports",
+        confidence=0.95,
+    )
 
     # Seed an extra memory in another tenant sharing the exact same entity names.
     other_ev = ev_reg.prepare(b"other tenant Qdrant secret", source="test", tenant_id="t2")
@@ -95,7 +105,7 @@ def test_retrieve_bounds_and_batches_shared_entity_candidates(tmp_path: Path) ->
         out = engine.retrieve("Qdrant Postgres FalkorDB Rust FastAPI Python", scope="user", tenant_id="t1", limit=5)
 
     assert len(out.items) == 5
-    # target_id has vector_rank=1 and highest importance; RRF with shared-entity graph expansion ranks it in top results.
+    # target_id receives direct graph_rank=1 plus vector_rank=11, deterministically placing it in top 5.
     assert target_id in {str(item.memory.memory_id) for item in out.items}
     assert all(item.memory.tenant_id == "t1" for item in out.items)
     assert out.stage_timings_ms["candidate_count"] >= out.stage_timings_ms["loaded_candidate_count"]
