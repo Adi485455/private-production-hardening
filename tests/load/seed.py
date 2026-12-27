@@ -58,7 +58,7 @@ def seed_database(
     # Skewed tenant distribution (Zipf-like weights: 1/(i+1))
     weights = [1.0 / (i + 1) for i in range(tenant_count)]
     total_w = sum(weights)
-    counts = [max(1, int(round(total_memories * w / total_w))) for w in weights]
+    counts = [max(1, round(total_memories * w / total_w)) for w in weights]
     diff = total_memories - sum(counts)
     counts[0] += diff
 

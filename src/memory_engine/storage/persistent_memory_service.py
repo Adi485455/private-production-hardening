@@ -620,6 +620,7 @@ class PersistentMemoryService:
         ok = True
         if object_store is not None:
             for content_hash in pending_hashes:
+
                 def _del_obj(h: str = content_hash) -> Any:
                     return object_store.delete_object(h, tenant_id=tenant_id)
 
@@ -725,6 +726,7 @@ class PersistentMemoryService:
                         ok = False
                 else:
                     for mid in removed_ids:
+
                         def _del_vec(m: str = mid) -> Any:
                             return vec.delete(m)
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import ClassVar
 
 from memory_engine.dreaming.config import DreamConfig
 from memory_engine.dreaming.discovery import (
@@ -17,7 +18,7 @@ from memory_engine.kernel.models import Memory, MemoryStatus
 class MemoryDiscoveryEngine:
     """Find potential duplicate, related, and conflicting memories."""
 
-    NEGATIONS = {
+    NEGATIONS: ClassVar[set[str]] = {
         "not",
         "never",
         "no",
@@ -33,7 +34,7 @@ class MemoryDiscoveryEngine:
         "weren't",
     }
 
-    STOP_WORDS = {
+    STOP_WORDS: ClassVar[set[str]] = {
         "a",
         "an",
         "and",

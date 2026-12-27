@@ -4,7 +4,7 @@ External judgments are converted into internal JEVDecision objects.
 The adapter never mutates canonical memories.
 """
 
-from typing import Any
+from typing import Any, ClassVar
 
 from memory_engine.decision.jev import JEV, JEVAction, JEVDecision
 from memory_engine.formation.candidate import CandidateMemory
@@ -26,7 +26,6 @@ TypeSafeClient: Any = None
 
 
 def _import_typesafe_sdk():
-    global Choice, Noul, Score, TypeSafeClient
     if (
         TypeSafeClient is not None
         and Choice is not None
@@ -55,7 +54,7 @@ def _import_typesafe_sdk():
 class TypeSafeJEVAdapter:
     """Request structured memory decisions from TypeSafe JEV."""
 
-    ACTIONS = {
+    ACTIONS: ClassVar[dict[str, JEVAction]] = {
         action.value.upper(): action
         for action in JEVAction
         if action not in {JEVAction.ARCHIVE, JEVAction.DECAY}

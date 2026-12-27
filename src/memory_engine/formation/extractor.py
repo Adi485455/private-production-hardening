@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import ClassVar
 from uuid import NAMESPACE_URL, uuid5
 
 from memory_engine.kernel.ids import EntityId
@@ -40,7 +41,7 @@ class EpisodeDraft:
 class EntityExtractor:
     """Deterministic entity extractor producing stable UUIDv5 EntityIds."""
 
-    KNOWN_TECH_ENTITIES: dict[str, str] = {
+    KNOWN_TECH_ENTITIES: ClassVar[dict[str, str]] = {
         "python": "technology",
         "fastapi": "technology",
         "qdrant": "technology",

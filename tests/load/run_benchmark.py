@@ -161,7 +161,7 @@ def _percentile(samples: list[float], p: float) -> float:
     if not samples:
         return 0.0
     ordered = sorted(samples)
-    idx = min(len(ordered) - 1, int(round((p / 100.0) * (len(ordered) - 1))))
+    idx = min(len(ordered) - 1, round((p / 100.0) * (len(ordered) - 1)))
     return round(ordered[idx], 2)
 
 
@@ -523,7 +523,7 @@ def run_benchmark(
                     progress = (time.monotonic() - start_time) / max(
                         duration_seconds, 1.0
                     )
-                    if worker_id >= max(1, int(round(workers * max(0.2, progress)))):
+                    if worker_id >= max(1, round(workers * max(0.2, progress))):
                         time.sleep(0.05)
                         continue
                 elif mode == "spike":

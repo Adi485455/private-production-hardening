@@ -54,11 +54,12 @@ class CircuitBreaker:
     @property
     def state(self) -> str:
         with self._lock:
-            if self._state == "open":
-                if (
-                    time.monotonic() - self._opened_at
-                ) >= self.recovery_timeout_seconds:
-                    self._state = "half_open"
+            if (
+                self._state == "open"
+                and (time.monotonic() - self._opened_at)
+                >= self.recovery_timeout_seconds
+            ):
+                self._state = "half_open"
             return self._state
 
     def before_call(self) -> None:

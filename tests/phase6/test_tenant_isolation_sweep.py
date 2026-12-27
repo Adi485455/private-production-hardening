@@ -99,10 +99,8 @@ def test_openapi_sweep_tenant_b_cannot_access_tenant_a_resources(tmp_path, monke
             schema = app.openapi()
             checked_resource_routes = 0
             for path_template, methods in schema["paths"].items():
-                if (
-                    not path_template.startswith("/v1/")
-                    or path_template.startswith("/v1/admin")
-                    or path_template.startswith("/v1/indexes")
+                if not path_template.startswith("/v1/") or path_template.startswith(
+                    ("/v1/admin", "/v1/indexes")
                 ):
                     continue
                 if "{" not in path_template:

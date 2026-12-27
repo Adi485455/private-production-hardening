@@ -90,9 +90,8 @@ class Relationship:
         if not 0.0 <= self.confidence <= 1.0:
             raise ValueError("Relationship confidence must be between 0 and 1")
 
-        if self.valid_from and self.valid_until:
-            if self.valid_until < self.valid_from:
-                raise ValueError("valid_until cannot precede valid_from")
+        if self.valid_from and self.valid_until and self.valid_until < self.valid_from:
+            raise ValueError("valid_until cannot precede valid_from")
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +143,5 @@ class Memory:
             if getattr(self, name).tzinfo is None:
                 raise ValueError(f"{name} must be timezone-aware")
 
-        if self.valid_from and self.valid_until:
-            if self.valid_until < self.valid_from:
-                raise ValueError("valid_until cannot precede valid_from")
+        if self.valid_from and self.valid_until and self.valid_until < self.valid_from:
+            raise ValueError("valid_until cannot precede valid_from")
