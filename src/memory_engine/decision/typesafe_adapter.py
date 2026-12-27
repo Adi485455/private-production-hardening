@@ -160,7 +160,22 @@ class TypeSafeJEVAdapter:
                 pass
             return JEV().evaluate(candidate, existing_memories)
         except Exception as exc:
-            if is_transient_error(exc):
+            status_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+            exc_name = type(exc).__name__.lower()
+            is_auth_err = (
+                status_code in (401, 403)
+                or "auth" in exc_name
+                or "permission" in exc_name
+                or "unauthorized" in exc_name
+                or "401" in str(exc)
+                or "403" in str(exc)
+            )
+            if is_transient_error(exc) or is_auth_err:
+                import logging
+
+                logging.getLogger(__name__).warning(
+                    "TypeSafe JEV falling back to deterministic JEV (%s)", type(exc).__name__
+                )
                 try:
                     from memory_engine.api.observability import METRICS
 
