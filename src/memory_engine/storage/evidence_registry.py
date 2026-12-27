@@ -176,10 +176,12 @@ class EvidenceRegistry:
     def get_content(self, evidence_id: EvidenceId, *, tenant_id: str = "default") -> bytes:
         """Retrieve and verify the original evidence bytes."""
         evidence = self.get(evidence_id)
-        ev_tenant = str(evidence.metadata.get("tenant_id", tenant_id))
-        content = self._object_store.get(evidence.content_hash, tenant_id=ev_tenant)
+        return self.get_content_for(evidence, tenant_id=tenant_id)
 
-        return content
+    def get_content_for(self, evidence: Evidence, *, tenant_id: str = "default") -> bytes:
+        """Retrieve and verify evidence bytes for an already-loaded Evidence record."""
+        ev_tenant = str(evidence.metadata.get("tenant_id", tenant_id))
+        return self._object_store.get(evidence.content_hash, tenant_id=ev_tenant)
 
     def list_evidence(self) -> tuple[Evidence, ...]:
         """Return a snapshot of registered evidence records."""

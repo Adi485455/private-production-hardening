@@ -66,11 +66,13 @@ jobs:
           need = max(0, target - already)
           key = os.environ["SMOKE_API_KEY"]
           def _put(i):
+              topics = ["Qdrant", "Postgres", "FalkorDB", "Rust", "Python", "FastAPI"]
+              t = topics[i % len(topics)]
               with httpx.Client(timeout=15.0) as c:
                   r = c.post(
                       "http://127.0.0.1:8000/v1/memories",
                       headers={"X-API-Key": key},
-                      json={"content": f"diag mem {i}: distributed systems rust qdrant falkordb", "source": "diag", "scope": "user"},
+                      json={"content": f"[diag] load {i:06d}: team uses {t} cluster-{i % 50} for service-{i % 200}", "source": "load-runner", "scope": "user"},
                   )
                   assert r.status_code == 201, (r.status_code, r.text[:120])
           with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:

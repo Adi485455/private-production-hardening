@@ -337,17 +337,18 @@ class SQLiteMemoryRepository:
         )
 
     def get_evidence(self, evidence_id: EvidenceId) -> Evidence:
-        """Retrieve one evidence record from SQLite."""
-        with self._lock, self._connect() as connection:
-            row = connection.execute(
-                """
-                SELECT evidence_id, source, content_hash, observed_at,
-                       source_uri, source_span, metadata_json
-                FROM evidence_records
-                WHERE evidence_id = ?
-                """,
-                (str(evidence_id),),
-            ).fetchone()
+        """Retrieve one evidence record from SQLite (lock-free on WAL read connection)."""
+        sql = """
+            SELECT evidence_id, source, content_hash, observed_at,
+                   source_uri, source_span, metadata_json
+            FROM evidence_records
+            WHERE evidence_id = ?
+        """
+        if self.database_path == ":memory:":
+            with self._connect() as connection:
+                row = connection.execute(sql, (str(evidence_id),)).fetchone()
+        else:
+            row = self._read_connection().execute(sql, (str(evidence_id),)).fetchone()
         if row is None:
             raise KeyError(f"Evidence not found: {evidence_id}")
         return Evidence(

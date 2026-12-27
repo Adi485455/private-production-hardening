@@ -323,12 +323,39 @@ class RetrievalEngine:
                 4,
             )
 
+            relation = "hybrid" if (v_rank and g_rank) else ("semantic" if v_rank else "graph")
+            scored_items.append(
+                (
+                    combined_score,
+                    RankedMemoryResult(
+                        memory=memory,
+                        score=combined_score,
+                        relation=relation,
+                        vector_rank=v_rank,
+                        graph_rank=g_rank,
+                        evidence=[],
+                        evidence_complete=True,
+                        evidence_errors=[],
+                    ),
+                )
+            )
+
+        timings_ms["sqlite_ms"] = round((time.perf_counter() - t_sqlite) * 1000.0, 3)
+        t_rank = time.perf_counter()
+        scored_items.sort(key=lambda pair: pair[0], reverse=True)
+        top_raw = [item for _, item in scored_items[:limit]]
+        top_hydrated: list[RankedMemoryResult] = []
+        get_content_for = getattr(self.evidence_registry, "get_content_for", None)
+        for item in top_raw:
             evidence_items: list[dict[str, Any]] = []
             evidence_errors: list[str] = []
-            for ev_id in memory.evidence_ids:
+            for ev_id in item.memory.evidence_ids:
                 try:
                     ev = self.evidence_registry.get(ev_id)
-                    content = self.evidence_registry.get_content(ev_id).decode("utf-8")
+                    if get_content_for is not None:
+                        content = get_content_for(ev, tenant_id=tenant_id).decode("utf-8")
+                    else:
+                        content = self.evidence_registry.get_content(ev_id).decode("utf-8")
                     evidence_items.append(
                         {
                             "evidence_id": str(ev.evidence_id),
@@ -343,28 +370,19 @@ class RetrievalEngine:
                     )
                 except (KeyError, ValueError, UnicodeDecodeError, RuntimeError) as exc:
                     evidence_errors.append(f"{ev_id}: {type(exc).__name__}")
-
-            relation = "hybrid" if (v_rank and g_rank) else ("semantic" if v_rank else "graph")
-            scored_items.append(
-                (
-                    combined_score,
-                    RankedMemoryResult(
-                        memory=memory,
-                        score=combined_score,
-                        relation=relation,
-                        vector_rank=v_rank,
-                        graph_rank=g_rank,
-                        evidence=evidence_items,
-                        evidence_complete=not evidence_errors,
-                        evidence_errors=evidence_errors,
-                    ),
+            top_hydrated.append(
+                RankedMemoryResult(
+                    memory=item.memory,
+                    score=item.score,
+                    relation=item.relation,
+                    vector_rank=item.vector_rank,
+                    graph_rank=item.graph_rank,
+                    evidence=evidence_items,
+                    evidence_complete=not evidence_errors,
+                    evidence_errors=evidence_errors,
                 )
             )
-
-        timings_ms["sqlite_ms"] = round((time.perf_counter() - t_sqlite) * 1000.0, 3)
-        t_rank = time.perf_counter()
-        scored_items.sort(key=lambda pair: pair[0], reverse=True)
-        top_results = tuple(item for _, item in scored_items[:limit])
+        top_results = tuple(top_hydrated)
 
         # 5. Token-budgeted context assembly
         max_chars = max_context_tokens * 4
