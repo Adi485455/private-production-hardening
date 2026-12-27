@@ -143,8 +143,8 @@ class JEV:
 
         candidate_tokens = self._tokens(candidate.content)
         correction_markers = ("actually", "correction", "i meant", "to clarify", "updated to")
-        supersede_markers = ("now", "no longer", "instead", "switched to", "replaced", "currently")
-        contradiction_markers = (" not ", "don't", "doesn't", "never", "no longer")
+        supersede_markers = ("now", "no longer", "instead", "switched to", "replaced", "currently", "moved to", "changed", "upgraded to", "finished")
+        contradiction_markers = (" not ", "don't", "doesn't", "never", "no longer", " hate ", " dislike ")
 
         ranked: list[tuple[float, Memory]] = []
         for memory in active:

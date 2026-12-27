@@ -1,0 +1,35 @@
+{
+  "version": "1.0",
+  "description": "Labelled JEV evaluation set covering paraphrase, correction, supersede, true_conflict, and state_change.",
+  "cases": [
+    {"id": "p1", "category": "paraphrase", "existing": ["I love drinking espresso in the morning."], "candidate": "I really enjoy having espresso every morning.", "expected": "ignore"},
+    {"id": "p2", "category": "paraphrase", "existing": ["User lives in Berlin."], "candidate": "The user resides in Berlin.", "expected": "ignore"},
+    {"id": "p3", "category": "paraphrase", "existing": ["I prefer Python for backend APIs."], "candidate": "I like using Python for backend services.", "expected": "ignore"},
+    {"id": "p4", "category": "paraphrase", "existing": ["My favorite editor is Neovim."], "candidate": "I prefer Neovim as my editor.", "expected": "ignore"},
+    {"id": "p5", "category": "paraphrase", "existing": ["I work as a data engineer."], "candidate": "My job is data engineer.", "expected": "ignore"},
+
+    {"id": "c1", "category": "correction", "existing": ["My meeting is on Tuesday."], "candidate": "Actually, my meeting is on Wednesday.", "expected": "update"},
+    {"id": "c2", "category": "correction", "existing": ["I work at Acme Corp."], "candidate": "Correction: I work at Beta Labs.", "expected": "update"},
+    {"id": "c3", "category": "correction", "existing": ["My phone number ends in 1234."], "candidate": "Sorry, I meant my phone number ends in 5678.", "expected": "update"},
+    {"id": "c4", "category": "correction", "existing": ["The deadline is March 10."], "candidate": "Actually the deadline is March 15.", "expected": "update"},
+    {"id": "c5", "category": "correction", "existing": ["I live in Austin."], "candidate": "Correction: I live in Denver.", "expected": "update"},
+
+    {"id": "s1", "category": "supersede", "existing": ["I prefer Python for backend work."], "candidate": "I now prefer Rust for backend work.", "expected": "supersede"},
+    {"id": "s2", "category": "supersede", "existing": ["I use Postgres for caching."], "candidate": "I switched to Redis for caching.", "expected": "supersede"},
+    {"id": "s3", "category": "supersede", "existing": ["I live in Seattle."], "candidate": "I moved to New York.", "expected": "supersede"},
+    {"id": "s4", "category": "supersede", "existing": ["I work on the billing team."], "candidate": "I now work on the platform team.", "expected": "supersede"},
+    {"id": "s5", "category": "supersede", "existing": ["I use Vim daily."], "candidate": "I changed my editor to VS Code.", "expected": "supersede"},
+
+    {"id": "f1", "category": "true_conflict", "existing": ["I am allergic to peanuts."], "candidate": "I am not allergic to peanuts.", "expected": "conflict"},
+    {"id": "f2", "category": "true_conflict", "existing": ["I like spicy food."], "candidate": "I do not like spicy food.", "expected": "conflict"},
+    {"id": "f3", "category": "true_conflict", "existing": ["I use Docker in production."], "candidate": "I never use Docker in production.", "expected": "conflict"},
+    {"id": "f4", "category": "true_conflict", "existing": ["I enjoy remote work."], "candidate": "I hate remote work.", "expected": "conflict"},
+    {"id": "f5", "category": "true_conflict", "existing": ["The server is enabled."], "candidate": "The server is not enabled.", "expected": "conflict"},
+
+    {"id": "t1", "category": "state_change", "existing": ["My laptop battery health is 95%."], "candidate": "My laptop battery health is now 72%.", "expected": "supersede"},
+    {"id": "t2", "category": "state_change", "existing": ["I am learning Go."], "candidate": "I finished learning Go and started learning Rust.", "expected": "supersede"},
+    {"id": "t3", "category": "state_change", "existing": ["I work remotely from Madrid."], "candidate": "I currently work from the London office.", "expected": "supersede"},
+    {"id": "t4", "category": "state_change", "existing": ["My team has 4 engineers."], "candidate": "My team now has 8 engineers.", "expected": "supersede"},
+    {"id": "t5", "category": "state_change", "existing": ["I am using Python 3.11."], "candidate": "I upgraded to Python 3.12.", "expected": "supersede"}
+  ]
+}
