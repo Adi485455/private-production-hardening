@@ -59,12 +59,13 @@ class PersistentMemoryService:
                 self.manager._memories[memory.memory_id] = memory
         from collections import OrderedDict
 
+        self._scope_len_lock = RLock()
         self._scope_len_cache: OrderedDict[tuple[str, str], tuple[float, int]] = OrderedDict()
         self._scope_len_cache_max = 10_000
         self._scope_len_cache_ttl_s = 30.0
 
     def _invalidate_scope_len(self, tenant_id: str | None = None, scope: str | None = None) -> None:
-        with self._lock:
+        with self._scope_len_lock:
             if tenant_id is None:
                 self._scope_len_cache.clear()
             elif scope is None:
@@ -249,7 +250,7 @@ class PersistentMemoryService:
 
         key = (tenant_id, scope)
         now = _time.monotonic()
-        with self._lock:
+        with self._scope_len_lock:
             cached = self._scope_len_cache.get(key)
             if cached is not None and (now - cached[0]) <= self._scope_len_cache_ttl_s:
                 self._scope_len_cache.move_to_end(key)
@@ -264,7 +265,7 @@ class PersistentMemoryService:
                     for m in self.list_memories(tenant_id=tenant_id)
                     if m.scope == scope and m.status == MemoryStatus.ACTIVE
                 )
-        with self._lock:
+        with self._scope_len_lock:
             self._scope_len_cache[key] = (now, total)
             self._scope_len_cache.move_to_end(key)
             while len(self._scope_len_cache) > self._scope_len_cache_max:
