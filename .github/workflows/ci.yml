@@ -424,6 +424,8 @@ jobs:
           assert expected == actual, 'docs/openapi.json is stale; regenerate it'
           print('OK: docs/openapi.json matches app.openapi()')
           "
+      - name: Retrieval eval regression gate (LoCoMo-format subset)
+        run: python -m evaluation.eval_retrieval --check-baseline evaluation/baseline_locomo.json --max-drop 0.02
       - name: Report pytest coverage (baseline)
         continue-on-error: true
         run: pytest tests/ --cov=memory_engine --cov-report=term-missing --cov-fail-under=70 -q

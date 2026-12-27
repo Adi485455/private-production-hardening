@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "dataset_kind": "local_versioned_locomo_format_subset",
+  "note": "Small deterministic LoCoMo-format retrieval subset for CI regression gating (no external LLM calls, not a full public LoCoMo leaderboard score).",
+  "memories": [
+    {"key": "m1", "content": "Alice moved to Berlin in January 2026 to lead the platform engineering team."},
+    {"key": "m2", "content": "Bob prefers Rust over Python for high-throughput networking services."},
+    {"key": "m3", "content": "The production PostgreSQL database runs on version 16 with streaming replication."},
+    {"key": "m4", "content": "Carol is severely allergic to peanuts and always carries an EpiPen."},
+    {"key": "m5", "content": "Weekly architecture sync meetings happen every Thursday at 10:00 UTC."},
+    {"key": "m6", "content": "Qdrant vector collections use 384-dimensional cosine embeddings from all-MiniLM-L6-v2."},
+    {"key": "m7", "content": "Dave adopted Neovim with Lua plugins as his primary code editor."},
+    {"key": "m8", "content": "The Prometheus alert HighHttp5xxRate fires when error rate exceeds 5 percent for 3 minutes."},
+    {"key": "m9", "content": "Backup retention policy keeps encrypted AES-256-GCM snapshots for 30 days offsite."},
+    {"key": "m10", "content": "Eve finished migrating the billing microservice from Flask to FastAPI."}
+  ],
+  "queries": [
+    {"id": "q1", "query": "Where did Alice move platform engineering", "relevant": ["m1"]},
+    {"id": "q2", "query": "Bob language Rust Python networking", "relevant": ["m2"]},
+    {"id": "q3", "query": "PostgreSQL database version replication", "relevant": ["m3"]},
+    {"id": "q4", "query": "Carol allergy peanuts EpiPen", "relevant": ["m4"]},
+    {"id": "q5", "query": "architecture sync meeting Thursday UTC", "relevant": ["m5"]},
+    {"id": "q6", "query": "Qdrant cosine embeddings MiniLM dimensions", "relevant": ["m6"]},
+    {"id": "q7", "query": "Dave primary code editor Neovim", "relevant": ["m7"]},
+    {"id": "q8", "query": "Prometheus alert HighHttp5xxRate error rate", "relevant": ["m8"]},
+    {"id": "q9", "query": "encrypted backup retention AES-256-GCM 30 days", "relevant": ["m9"]},
+    {"id": "q10", "query": "Eve billing microservice Flask FastAPI", "relevant": ["m10"]}
+  ]
+}

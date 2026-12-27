@@ -1,0 +1,9 @@
+{
+  "version": "1.0",
+  "dataset_kind": "local_versioned_locomo_format_subset",
+  "queries": 10,
+  "recall_at_1": 1.0,
+  "recall_at_3": 1.0,
+  "recall_at_5": 1.0,
+  "mrr": 1.0
+}
