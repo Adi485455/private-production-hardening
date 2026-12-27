@@ -8,3 +8,6 @@ tests/phase6/test_final_security_verifications.py:generic-api-key:24
 tests/phase6/test_final_security_verifications.py:generic-api-key:38
 45654a0ed3e30a7aabed89f5133d4c8c59bf9ba0:.github/workflows/ci.yml:curl-auth-header:165
 45654a0ed3e30a7aabed89f5133d4c8c59bf9ba0:.github/workflows/ci.yml:curl-auth-header:176
+# Historical fake placeholder strings in test_stub_chat_guard.py (commit a1aa1ed), verified not in .env and replaced in HEAD
+a1aa1edb7d60e89d0cf092d80c185fe690a796fb:tests/phase6/test_stub_chat_guard.py:generic-api-key:22
+a1aa1edb7d60e89d0cf092d80c185fe690a796fb:tests/phase6/test_stub_chat_guard.py:generic-api-key:23
