@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 import shutil
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
 
@@ -39,7 +39,7 @@ class TombstoneLog:
     @staticmethod
     def _compute_hash(prev_hash: str, payload: dict[str, object]) -> str:
         body = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(f"{prev_hash}:{body}".encode("utf-8")).hexdigest()
+        return hashlib.sha256(f"{prev_hash}:{body}".encode()).hexdigest()
 
     def append(
         self,
@@ -60,7 +60,7 @@ class TombstoneLog:
                 "target_id": target_id,
                 "target_tenant_id": target_tenant_id,
                 "reason": reason,
-                "recorded_at": datetime.now(timezone.utc).isoformat(),
+                "recorded_at": datetime.now(UTC).isoformat(),
             }
             entry_hash = self._compute_hash(prev_hash, payload)
             record = {**payload, "prev_hash": prev_hash, "entry_hash": entry_hash}

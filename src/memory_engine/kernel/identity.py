@@ -12,7 +12,6 @@ from .ids import (
     StableId,
 )
 
-
 TStableId = TypeVar("TStableId", bound=StableId)
 
 

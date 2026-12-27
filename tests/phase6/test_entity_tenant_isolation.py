@@ -1,7 +1,7 @@
 """Tests for tenant-scoped EntityId derivation, SQLite rows, and Graph nodes."""
 
-from contextlib import closing
 import sqlite3
+from contextlib import closing
 
 from memory_engine.api.orchestrator import MemoryOrchestrator
 from memory_engine.formation.extractor import EntityExtractor

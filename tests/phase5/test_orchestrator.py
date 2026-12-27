@@ -3,8 +3,8 @@
 import pytest
 
 from memory_engine.api.orchestrator import MemoryOrchestrator
-from memory_engine.kernel.models import MemoryType
 from memory_engine.kernel.ids import EntityId
+from memory_engine.kernel.models import MemoryType
 from memory_engine.storage import (
     EvidenceRegistry,
     ObjectStore,

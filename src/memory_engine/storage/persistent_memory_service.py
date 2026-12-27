@@ -17,10 +17,10 @@ from memory_engine.storage.canonical_repository import (
     MemoryVersionConflictError,
 )
 from memory_engine.storage.domain_event_store import DomainEventStore
+from memory_engine.storage.index_sync import IndexSynchronizer
 from memory_engine.storage.sqlite_memory_repository import (
     SQLiteMemoryRepository,
 )
-from memory_engine.storage.index_sync import IndexSynchronizer
 
 
 class PersistentMemoryService:
@@ -99,7 +99,10 @@ class PersistentMemoryService:
 
     def create(self, memory: Memory, *, evidence: Evidence | None = None) -> Memory:
         """Persist a new memory and its creation event (and optional evidence atomically)."""
-        from memory_engine.formation.pii import RegexPIIRedactor, configured_pii_redaction_enabled
+        from memory_engine.formation.pii import (
+            RegexPIIRedactor,
+            configured_pii_redaction_enabled,
+        )
 
         if configured_pii_redaction_enabled():
             memory = replace(memory, content=RegexPIIRedactor().redact(memory.content))
@@ -145,7 +148,10 @@ class PersistentMemoryService:
             if pending_fn is not None and pending_fn() >= configured_index_sync_max_queue_depth():
                 raise RuntimeError("index_queue_full")
 
-        from memory_engine.formation.pii import RegexPIIRedactor, configured_pii_redaction_enabled
+        from memory_engine.formation.pii import (
+            RegexPIIRedactor,
+            configured_pii_redaction_enabled,
+        )
 
         if configured_pii_redaction_enabled():
             memory = replace(memory, content=RegexPIIRedactor().redact(memory.content))
@@ -322,7 +328,10 @@ class PersistentMemoryService:
         evidence: Evidence | None = None,
     ) -> Memory:
         """Update a memory and persist its domain event."""
-        from memory_engine.formation.pii import RegexPIIRedactor, configured_pii_redaction_enabled
+        from memory_engine.formation.pii import (
+            RegexPIIRedactor,
+            configured_pii_redaction_enabled,
+        )
 
         if content is not None and configured_pii_redaction_enabled():
             content = RegexPIIRedactor().redact(content)
@@ -458,6 +467,7 @@ class PersistentMemoryService:
         if not db_path or str(db_path) == ":memory:":
             return None
         from pathlib import Path
+
         from memory_engine.storage.tombstone_log import TombstoneLog
 
         return TombstoneLog(Path(db_path).parent / "tombstones.jsonl")

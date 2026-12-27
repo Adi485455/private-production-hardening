@@ -24,7 +24,7 @@ import tempfile
 import threading
 import time
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -190,7 +190,7 @@ def _sample_resources(
     memories_stored: int = 0,
 ) -> dict[str, object]:
     return {
-        "ts": datetime.now(timezone.utc).isoformat(),
+        "ts": datetime.now(UTC).isoformat(),
         "rss_mb": _rss_mb(container_name),
         "memories_stored": memories_stored,
         "open_fds": _open_fds(),
@@ -257,6 +257,7 @@ def run_benchmark(
                 os.environ[k] = v
 
             from fastapi.testclient import TestClient
+
             from memory_engine.api.app import app
             from memory_engine.api.dependencies import (
                 get_chat_provider,
@@ -268,8 +269,12 @@ def run_benchmark(
             from memory_engine.storage.embeddings import get_embedding_service
             from memory_engine.storage.evidence_registry import EvidenceRegistry
             from memory_engine.storage.object_store import ObjectStore
-            from memory_engine.storage.persistent_memory_service import PersistentMemoryService
-            from memory_engine.storage.sqlite_memory_repository import SQLiteMemoryRepository
+            from memory_engine.storage.persistent_memory_service import (
+                PersistentMemoryService,
+            )
+            from memory_engine.storage.sqlite_memory_repository import (
+                SQLiteMemoryRepository,
+            )
 
             repo = SQLiteMemoryRepository(data_dir / "memories.sqlite3")
             ev = EvidenceRegistry(data_dir / "evidence", ObjectStore(data_dir / "objects"), sqlite_repository=repo)
@@ -570,7 +575,7 @@ def run_benchmark(
                 "python": platform.python_version(),
                 "platform": platform.platform(),
                 "cpu_count": os.cpu_count(),
-                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+                "timestamp_utc": datetime.now(UTC).isoformat(),
                 "execution": "embedded" if url is None else "http",
                 "indexing_enabled": enable_indexing,
                 "stub_chat": stub_chat,

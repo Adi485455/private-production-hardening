@@ -8,15 +8,19 @@ import json
 import os
 import secrets
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
-from typing import Iterator
 from uuid import uuid4
 
-from memory_engine.storage.migrations import apply_sqlite_pragmas, run_migrations, validate_tenant_id
+from memory_engine.storage.migrations import (
+    apply_sqlite_pragmas,
+    run_migrations,
+    validate_tenant_id,
+)
 
 VALID_SCOPES = frozenset({"read", "write", "tenant_admin", "platform_admin", "admin"})
 
@@ -41,7 +45,7 @@ class ApiKeyPrincipal:
 
 def _hash_secret(secret: str, salt_hex: str) -> str:
     pepper = configured_key_pepper().encode("utf-8")
-    msg = f"{salt_hex}:{secret}".encode("utf-8")
+    msg = f"{salt_hex}:{secret}".encode()
     return hmac.new(pepper, msg, hashlib.sha256).hexdigest()
 
 
@@ -108,7 +112,7 @@ class ApiKeyStore:
         secret = secrets.token_urlsafe(32)
         salt_hex = secrets.token_bytes(16).hex()
         key_hash = _hash_secret(secret, salt_hex)
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
 
         with self._connect() as conn:
             conn.execute(
@@ -153,7 +157,7 @@ class ApiKeyStore:
         )
 
     def revoke_key(self, key_id: str) -> bool:
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         with self._connect() as conn:
             cur = conn.execute(
                 "UPDATE api_keys SET revoked_at = ? WHERE key_id = ? AND revoked_at IS NULL",
@@ -230,7 +234,7 @@ class ApiKeyStore:
     ) -> str:
         """Append an immutable admin audit log entry (no secrets)."""
         audit_id = uuid4().hex
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         with self._connect() as conn:
             conn.execute(
                 """

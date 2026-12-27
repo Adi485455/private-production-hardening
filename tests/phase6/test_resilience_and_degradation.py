@@ -10,11 +10,19 @@ from fastapi.testclient import TestClient
 
 from memory_engine.api.app import app
 from memory_engine.api.chat_provider import ChatProviderError
-from memory_engine.api.dependencies import get_chat_provider, get_evidence_registry, get_memory_service
+from memory_engine.api.dependencies import (
+    get_chat_provider,
+    get_evidence_registry,
+    get_memory_service,
+)
 from memory_engine.api.middleware import get_rate_limiter
 from memory_engine.kernel.ids import MemoryId
 from memory_engine.kernel.models import Memory, MemoryType
-from memory_engine.resilience import CircuitBreaker, CircuitOpenError, retry_with_backoff
+from memory_engine.resilience import (
+    CircuitBreaker,
+    CircuitOpenError,
+    retry_with_backoff,
+)
 from memory_engine.retrieval import RetrievalEngine
 from memory_engine.storage.evidence_registry import EvidenceRegistry
 from memory_engine.storage.object_store import ObjectStore

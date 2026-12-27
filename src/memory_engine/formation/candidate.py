@@ -2,8 +2,8 @@
 
 from dataclasses import dataclass, field
 from typing import Any
-from memory_engine.kernel.ids import EntityId
 
+from memory_engine.kernel.ids import EntityId
 from memory_engine.kernel.models import MemoryType
 
 from .ingestion import MemoryEvent

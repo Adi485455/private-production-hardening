@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -43,7 +43,7 @@ def test_ingestion_uses_timezone_aware_timestamp():
 
 
 def test_ingestion_accepts_explicit_timestamp():
-    timestamp = datetime(2026, 10, 17, 10, 0, tzinfo=timezone.utc)
+    timestamp = datetime(2026, 10, 17, 10, 0, tzinfo=UTC)
 
     event = ExperienceIngestor().ingest(
         "A dated experience",

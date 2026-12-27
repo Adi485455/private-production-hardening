@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
-from typing import Iterator
 
 from memory_engine.dreaming.models import (
     DreamJob,
@@ -387,11 +387,10 @@ class DreamQueue:
     ) -> int:
         """Requeue or fail RUNNING jobs whose lease has expired."""
         from dataclasses import replace
-        from datetime import timezone
 
         if lease_timeout_seconds <= 0:
             raise ValueError("lease_timeout_seconds must be positive")
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         reaped = 0
 
         with self._lock, self._connect() as connection:
@@ -449,9 +448,8 @@ class DreamQueue:
     def heartbeat(self, job_id: str, *, attempt: int) -> bool:
         """Renew the lease timestamp for a still-running Dream job matching attempt."""
         from dataclasses import replace
-        from datetime import timezone
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(

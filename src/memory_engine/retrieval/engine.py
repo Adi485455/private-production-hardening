@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
 import inspect
 import logging
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeoutError
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from memory_engine.formation.extractor import EntityExtractor
@@ -118,11 +119,11 @@ class RetrievalEngine:
         as_of: datetime | None = None,
     ) -> RetrievalOutput:
         """Run hybrid vector + graph retrieval with deadlines, circuit breakers, and SQLite verification."""
-        now = as_of or at_time or datetime.now(timezone.utc)
+        now = as_of or at_time or datetime.now(UTC)
         if as_of is not None and as_of.tzinfo is None:
-            as_of = as_of.replace(tzinfo=timezone.utc)
+            as_of = as_of.replace(tzinfo=UTC)
         if now.tzinfo is None:
-            now = now.replace(tzinfo=timezone.utc)
+            now = now.replace(tzinfo=UTC)
         max_context_tokens = min(max_context_tokens, configured_max_context_tokens())
         t_total_start = time.perf_counter()
         deadline_at = time.monotonic() + configured_retrieval_deadline_seconds()
@@ -265,7 +266,7 @@ class RetrievalEngine:
                 if mem.scope != scope or mem.status != MemoryStatus.ACTIVE:
                     continue
                 if as_of is not None:
-                    created = mem.created_at if mem.created_at.tzinfo else mem.created_at.replace(tzinfo=timezone.utc)
+                    created = mem.created_at if mem.created_at.tzinfo else mem.created_at.replace(tzinfo=UTC)
                     if created > as_of:
                         continue
                 m_tokens = set(mem.content.casefold().split())
@@ -302,7 +303,7 @@ class RetrievalEngine:
             if memory.tenant_id != tenant_id or memory.status != MemoryStatus.ACTIVE or memory.scope != scope:
                 continue
             if as_of is not None:
-                created = memory.created_at if memory.created_at.tzinfo else memory.created_at.replace(tzinfo=timezone.utc)
+                created = memory.created_at if memory.created_at.tzinfo else memory.created_at.replace(tzinfo=UTC)
                 if created > as_of:
                     continue
             if memory.valid_until is not None and memory.valid_until < now:

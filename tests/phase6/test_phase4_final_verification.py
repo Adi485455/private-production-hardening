@@ -11,8 +11,8 @@ from pathlib import Path
 
 import httpx
 import redis.exceptions as redis_exc
-from fastapi.testclient import TestClient
 from falkordb import FalkorDB
+from fastapi.testclient import TestClient
 from qdrant_client import QdrantClient
 
 from memory_engine.api.app import app
@@ -48,7 +48,7 @@ def _start_blackhole_tcp_server() -> tuple[int, threading.Event, threading.Threa
             try:
                 conn, _ = srv.accept()
                 conns.append(conn)
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError:
                 break

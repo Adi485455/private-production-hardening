@@ -8,7 +8,7 @@ import logging
 import os
 import re
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 logger = logging.getLogger(__name__)
@@ -140,7 +140,7 @@ def run_migrations(connection: sqlite3.Connection, *, check_integrity: bool = Fa
 def _record_migration(connection: sqlite3.Connection, version: int, name: str) -> None:
     connection.execute(
         "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)",
-        (version, name, datetime.now(timezone.utc).isoformat()),
+        (version, name, datetime.now(UTC).isoformat()),
     )
     connection.commit()
 
@@ -249,7 +249,7 @@ def _apply_v2(connection: sqlite3.Connection) -> None:
 
     # Deterministically keep the newest active memory per (scope, normalized_hash)
     # and archive older duplicates while recording an audit event.
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(UTC).isoformat()
     for (scope, norm_hash), group in active_groups.items():
         if len(group) <= 1:
             continue

@@ -8,7 +8,11 @@ from fastapi.testclient import TestClient
 from memory_engine.api.app import app
 from memory_engine.api.dependencies import get_evidence_registry, get_memory_service
 from memory_engine.api.logging_config import RedactingFilter, redact_secrets
-from memory_engine.api.middleware import InMemoryRateLimiter, RateLimitStore, get_rate_limiter
+from memory_engine.api.middleware import (
+    InMemoryRateLimiter,
+    RateLimitStore,
+    get_rate_limiter,
+)
 from memory_engine.storage import (
     EvidenceRegistry,
     ObjectStore,
@@ -80,13 +84,13 @@ def test_production_startup_refuses_empty_or_weak_keys(tmp_path, monkeypatch):
 
     monkeypatch.setenv("MEMORY_KEY_PEPPER", "valid-production-pepper-1234")
     monkeypatch.setenv("MEMORY_API_KEYS", "changeme")
-    with pytest.raises(RuntimeError, match="weak or short"):
-        with TestClient(app):
-            pass
+    with pytest.raises(RuntimeError, match="weak or short"), TestClient(app):
+        pass
 
 
 def test_concurrent_writers_never_exceed_atomic_memory_quota(tmp_path, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
+
     from memory_engine.api.orchestrator import MemoryOrchestrator
     from memory_engine.storage.canonical_repository import TenantQuotaExceededError
 

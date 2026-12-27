@@ -1,6 +1,6 @@
 """Tests for memory index synchronization, retries, and reconciliation."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -54,7 +54,7 @@ def make_memory(
     content="The user prefers Python.",
     status=MemoryStatus.ACTIVE,
 ):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     return Memory(
         memory_id=MemoryId.new(),
@@ -156,7 +156,7 @@ def test_reconcile_reindexes_canonical_memories(setup_sync):
         event_id=EventId.new(),
         memory_id=memory.memory_id,
         event_type=MemoryEventType.MEMORY_CREATED,
-        occurred_at=datetime.now(timezone.utc),
+        occurred_at=datetime.now(UTC),
         memory_version=memory.version,
     )
     repository.create(memory, event)
@@ -184,7 +184,7 @@ def test_retry_processes_pending_outbox_job(setup_sync):
         event_id=EventId.new(),
         memory_id=memory.memory_id,
         event_type=MemoryEventType.MEMORY_CREATED,
-        occurred_at=datetime.now(timezone.utc),
+        occurred_at=datetime.now(UTC),
         memory_version=memory.version,
     )
     repository.create(memory, event)
@@ -202,7 +202,7 @@ def test_retry_processes_pending_outbox_job(setup_sync):
     with repository._connect() as connection:
         connection.execute(
             "UPDATE index_sync_jobs SET updated_at = ?",
-            ((datetime.now(timezone.utc) - timedelta(seconds=10)).isoformat(),),
+            ((datetime.now(UTC) - timedelta(seconds=10)).isoformat(),),
         )
     retry = synchronizer.process_pending()
 
@@ -222,7 +222,7 @@ def test_reconcile_rebuilds_canonical_dream_relationships(setup_sync):
             event_id=EventId.new(),
             memory_id=memory.memory_id,
             event_type=MemoryEventType.MEMORY_CREATED,
-            occurred_at=datetime.now(timezone.utc),
+            occurred_at=datetime.now(UTC),
             memory_version=memory.version,
         ))
     relation = repository.upsert_dream_relationship(

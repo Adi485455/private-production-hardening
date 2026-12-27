@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -124,7 +124,7 @@ def test_erasure_reclaimed_after_lease_expiry_and_completed(tmp_path: Path) -> N
     assert repo.claim_unfinished_erasure("worker-2", lease_seconds=60.0) is None
 
     # Expire lease
-    expired = (datetime.now(timezone.utc) - timedelta(seconds=10)).isoformat()
+    expired = (datetime.now(UTC) - timedelta(seconds=10)).isoformat()
     with repo._connect() as conn:
         conn.execute(
             "UPDATE erasure_tombstones SET lease_expires_at = ? WHERE tombstone_id = ?",

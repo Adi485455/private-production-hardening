@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
 from typing import Any
@@ -51,7 +51,7 @@ class EvidenceRegistry:
         """Write raw bytes to ObjectStore under tenant_id and build uncommitted Evidence."""
         if not isinstance(raw_content, bytes):
             raise TypeError("Evidence content must be bytes")
-        timestamp = observed_at or datetime.now(timezone.utc)
+        timestamp = observed_at or datetime.now(UTC)
         content_hash = self._object_store.put(raw_content, tenant_id=tenant_id)
         return Evidence(
             evidence_id=EvidenceId.new(),
@@ -143,7 +143,7 @@ class EvidenceRegistry:
                 evidence_id=EvidenceId.new(),
                 source=source,
                 content_hash=digest,
-                observed_at=datetime.now(timezone.utc),
+                observed_at=datetime.now(UTC),
                 source_uri=source_uri,
                 source_span=source_span,
                 metadata=safe_metadata,

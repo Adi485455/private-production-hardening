@@ -1,6 +1,6 @@
+from datetime import UTC, datetime
+
 import pytest
-from dataclasses import replace
-from datetime import datetime, timezone
 
 from memory_engine.dreaming.models import (
     DreamJob,
@@ -34,7 +34,7 @@ def test_completed_job_requires_completed_at():
 
 
 def test_dream_result_rejects_negative_mutation_count():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     with pytest.raises(ValueError, match="mutations_applied"):
         DreamResult(
@@ -46,13 +46,13 @@ def test_dream_result_rejects_negative_mutation_count():
 
 
 def test_dream_result_rejects_completion_before_start():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     with pytest.raises(ValueError, match="precede"):
         DreamResult(
             job_id="job-1",
             started_at=now,
             completed_at=datetime(
-                2000, 1, 1, tzinfo=timezone.utc
+                2000, 1, 1, tzinfo=UTC
             ),
         )

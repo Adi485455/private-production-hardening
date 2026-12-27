@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from memory_engine.api.app import app
 from memory_engine.api.dependencies import get_jev_provider
-from memory_engine.decision import GeminiJEVAdapter, JEV
+from memory_engine.decision import JEV, GeminiJEVAdapter
 
 
 def test_jev_provider_defaults_to_deterministic(monkeypatch):

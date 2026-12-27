@@ -1,3 +1,5 @@
+from datetime import UTC
+
 from memory_engine.dreaming import (
     DreamConfig,
     DreamEngine,
@@ -83,7 +85,7 @@ def test_dream_result_store_rejects_conflicting_duplicate(tmp_path):
     assert store.get("job-789") == {"mutations_applied": 0}
 
 def test_dream_execution_serialization_round_trip():
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from memory_engine.decision.jev import JEVAction, JEVDecision
     from memory_engine.dreaming.consolidation import ConsolidationResult
@@ -99,8 +101,8 @@ def test_dream_execution_serialization_round_trip():
         dream_execution_to_dict,
     )
 
-    started_at = datetime(2026, 10, 18, 10, 0, tzinfo=timezone.utc)
-    completed_at = datetime(2026, 10, 18, 10, 1, tzinfo=timezone.utc)
+    started_at = datetime(2026, 10, 18, 10, 0, tzinfo=UTC)
+    completed_at = datetime(2026, 10, 18, 10, 1, tzinfo=UTC)
 
     result = DreamResult(
         job_id="job-round-trip",

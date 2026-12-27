@@ -10,14 +10,13 @@ import os
 import sqlite3
 import time
 from collections import defaultdict, deque
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from threading import RLock
 from typing import Protocol, runtime_checkable
 
 from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware
-
 
 PUBLIC_PATHS = frozenset({"/", "/health", "/ready"})
 
@@ -133,7 +132,7 @@ def validate_production_secrets(db_path: str | None = None) -> None:
 def _seconds_until_utc_midnight() -> int:
     from datetime import timedelta
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     tomorrow = now.replace(hour=0, minute=0, second=0, microsecond=0)
     return max(1, int(((tomorrow + timedelta(days=1)) - now).total_seconds()))
 

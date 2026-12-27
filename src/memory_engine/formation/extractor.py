@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import NAMESPACE_URL, uuid5
 
 from memory_engine.kernel.ids import EntityId
@@ -169,7 +169,7 @@ class TemporalExtractor:
         reference_time: datetime | None = None,
     ) -> TemporalBounds:
         """Infer valid_from, valid_until, and MemoryType from text."""
-        now = reference_time or datetime.now(timezone.utc)
+        now = reference_time or datetime.now(UTC)
         lower = f" {text.casefold()} "
 
         valid_from: datetime | None = None
@@ -191,7 +191,7 @@ class TemporalExtractor:
         year_match = re.search(r"\b(20\d{2})\b", text)
         if year_match and valid_from is None:
             year = int(year_match.group(1))
-            valid_from = datetime(year, 1, 1, tzinfo=timezone.utc)
+            valid_from = datetime(year, 1, 1, tzinfo=UTC)
 
         memory_type: MemoryType | None = None
         if any(m in lower for m in self.REFLECTIVE_MARKERS):

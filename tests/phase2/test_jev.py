@@ -82,14 +82,12 @@ def test_jev_does_not_ignore_memory_from_another_scope():
 
     assert decision.action == JEVAction.STORE
 
-    from types import SimpleNamespace
+
+from types import SimpleNamespace
 
 import pytest
 
 from memory_engine.decision import JEVAction, TypeSafeJEVAdapter
-from memory_engine.formation.candidate import CandidateBuilder
-from memory_engine.formation.ingestion import ExperienceIngestor
-from types import SimpleNamespace
 
 
 def _fake_response(

@@ -1,12 +1,20 @@
 """Versioned REST API for the Cognitive Memory Engine."""
 
-from typing import Any
-from contextlib import asynccontextmanager
 import json
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 
@@ -17,8 +25,8 @@ from memory_engine.api.chat_provider import (
 )
 from memory_engine.api.dependencies import (
     get_chat_provider,
-    get_evidence_registry,
     get_dream_orchestrator,
+    get_evidence_registry,
     get_index_synchronizer,
     get_jev_provider,
     get_memory_orchestrator,
@@ -26,11 +34,6 @@ from memory_engine.api.dependencies import (
     get_vector_index,
 )
 from memory_engine.api.logging_config import install_log_redaction
-from memory_engine.api.observability import (
-    METRICS,
-    RequestObservabilityMiddleware,
-    authorize_metrics_request,
-)
 from memory_engine.api.middleware import (
     AuthAndRateLimitMiddleware,
     ConcurrencyLimitMiddleware,
@@ -41,15 +44,10 @@ from memory_engine.api.middleware import (
     configured_memory_env,
     validate_production_secrets,
 )
-from memory_engine.resilience import (
-    CircuitOpenError,
-    configured_cb_failure_threshold,
-    configured_cb_recovery_seconds,
-    configured_embedding_batch_size,
-    configured_max_concurrent_requests,
-    configured_max_context_tokens,
-    configured_index_sync_max_queue_depth,
-    configured_shutdown_grace_seconds,
+from memory_engine.api.observability import (
+    METRICS,
+    RequestObservabilityMiddleware,
+    authorize_metrics_request,
 )
 from memory_engine.api.orchestrator import MemoryOrchestrator
 from memory_engine.api.schemas import (
@@ -67,34 +65,16 @@ from memory_engine.api.schemas import (
     MemoryGraphResponse,
     MemoryListResponse,
     MemoryResponse,
+    MemoryRetrieveResponse,
     MemorySearchRequest,
     MemorySearchResponse,
     MemorySearchResult,
-    MemoryRetrieveResponse,
     MemoryStatsResponse,
-    RetrievedEvidence,
-    RetrievedMemory,
     MemoryUpdateRequest,
     OrchestrationResponse,
+    RetrievedEvidence,
+    RetrievedMemory,
 )
-from memory_engine.retrieval import RetrievalEngine
-from memory_engine.kernel.ids import EntityId, MemoryId
-from memory_engine.kernel.models import Memory
-from memory_engine.storage.canonical_repository import (
-    DuplicateMemoryError,
-    MemoryVersionConflictError,
-    TenantQuotaExceededError,
-)
-from memory_engine.storage.persistent_memory_service import (
-    PersistentMemoryService,
-)
-from memory_engine.storage.index_sync import IndexSynchronizer
-from memory_engine.storage.index_sync_worker import IndexSyncWorker
-from memory_engine.storage.migrations import (
-    configured_busy_timeout_ms,
-    configured_synchronous_mode,
-)
-from memory_engine.storage.vector_index import VectorIndex
 from memory_engine.dreaming import DreamJob, DreamOrchestrator, DreamWorker
 from memory_engine.dreaming.retention import (
     RetentionPolicy,
@@ -102,6 +82,34 @@ from memory_engine.dreaming.retention import (
     run_retention_pass,
 )
 from memory_engine.formation.pii import configured_pii_redaction_enabled
+from memory_engine.kernel.ids import EntityId, MemoryId
+from memory_engine.kernel.models import Memory
+from memory_engine.resilience import (
+    CircuitOpenError,
+    configured_cb_failure_threshold,
+    configured_cb_recovery_seconds,
+    configured_embedding_batch_size,
+    configured_index_sync_max_queue_depth,
+    configured_max_concurrent_requests,
+    configured_max_context_tokens,
+    configured_shutdown_grace_seconds,
+)
+from memory_engine.retrieval import RetrievalEngine
+from memory_engine.storage.canonical_repository import (
+    DuplicateMemoryError,
+    MemoryVersionConflictError,
+    TenantQuotaExceededError,
+)
+from memory_engine.storage.index_sync import IndexSynchronizer
+from memory_engine.storage.index_sync_worker import IndexSyncWorker
+from memory_engine.storage.migrations import (
+    configured_busy_timeout_ms,
+    configured_synchronous_mode,
+)
+from memory_engine.storage.persistent_memory_service import (
+    PersistentMemoryService,
+)
+from memory_engine.storage.vector_index import VectorIndex
 
 
 @asynccontextmanager

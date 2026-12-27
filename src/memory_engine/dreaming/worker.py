@@ -7,7 +7,6 @@ from threading import Event, Thread
 
 from memory_engine.dreaming.orchestrator import DreamOrchestrator
 
-
 logger = logging.getLogger(__name__)
 
 

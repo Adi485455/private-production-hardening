@@ -1,9 +1,9 @@
 """Tests for SQLite schema migrations, startup integrity checks, and durability pragmas."""
 
 import json
-from contextlib import closing
 import sqlite3
-from datetime import datetime, timezone
+from contextlib import closing
+from datetime import UTC, datetime
 
 import pytest
 
@@ -16,7 +16,7 @@ def test_migrates_legacy_v0_schema_preserving_real_data(tmp_path):
     db_path = tmp_path / "legacy.sqlite3"
     mid = str(MemoryId.new())
     ev_id = str(EvidenceId.new())
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     legacy_record = json.dumps({
         "content": "Legacy memory about Project Orion.",
         "memory_type": "semantic",
@@ -65,7 +65,7 @@ def test_refuses_to_start_against_newer_schema(tmp_path):
     with closing(sqlite3.connect(db_path)) as conn:
         conn.execute(
             "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)",
-            (LATEST_SCHEMA_VERSION + 5, "future_migration", datetime.now(timezone.utc).isoformat()),
+            (LATEST_SCHEMA_VERSION + 5, "future_migration", datetime.now(UTC).isoformat()),
         )
         conn.commit()
 
@@ -144,9 +144,14 @@ def test_v2_migration_archives_older_active_duplicates_deterministically_and_log
 
 def test_patch_update_recomputes_hash_and_returns_409_on_active_collision(tmp_path):
     from fastapi.testclient import TestClient
+
     from memory_engine.api.app import app
     from memory_engine.api.dependencies import get_evidence_registry, get_memory_service
-    from memory_engine.storage import EvidenceRegistry, ObjectStore, PersistentMemoryService
+    from memory_engine.storage import (
+        EvidenceRegistry,
+        ObjectStore,
+        PersistentMemoryService,
+    )
 
     root = tmp_path / "patch_409"
     repo = SQLiteMemoryRepository(root / "memories.sqlite3")

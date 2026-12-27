@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -69,7 +69,7 @@ def test_dream_heartbeat_prevents_reap_and_stale_completion_rejected(tmp_path: P
     assert dq.reap_stuck_jobs(lease_timeout_seconds=10.0, max_attempts=3) == 0
 
     # Simulate stuck job (backdate started_at past lease timeout, stop heartbeating)
-    old_ts = (datetime.now(timezone.utc) - timedelta(seconds=120)).isoformat()
+    old_ts = (datetime.now(UTC) - timedelta(seconds=120)).isoformat()
     with dq._connect() as conn:
         import json
 

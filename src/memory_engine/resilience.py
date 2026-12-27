@@ -6,8 +6,9 @@ import logging
 import os
 import random
 import time
+from collections.abc import Callable
 from threading import RLock
-from typing import Callable, TypeVar
+from typing import TypeVar
 
 logger = logging.getLogger(__name__)
 T = TypeVar("T")

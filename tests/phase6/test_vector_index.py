@@ -1,6 +1,6 @@
 """Unit tests for the Qdrant-backed vector index."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -32,7 +32,7 @@ def make_memory(
     scope="user",
     status=MemoryStatus.ACTIVE,
 ):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     return Memory(
         memory_id=MemoryId(value=str(uuid4())),

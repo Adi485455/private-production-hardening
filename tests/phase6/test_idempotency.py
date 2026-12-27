@@ -105,7 +105,8 @@ def test_idempotency_in_progress_returns_409_and_5xx_or_oversized_not_cached(ide
     repo = service.repository
 
     # Simulate an in-progress request holding the key
-    import hashlib, json
+    import hashlib
+    import json
     payload = {"content": "In progress test", "source": "test", "scope": "user"}
     req_hash = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
     repo.claim_idempotency_key("tenant:default:anonymous", "busy-k", "POST", "/v1/memories", request_hash=req_hash, ttl_seconds=60)

@@ -8,7 +8,6 @@ from threading import Event, Thread
 
 from memory_engine.storage.index_sync import IndexSynchronizer
 
-
 logger = logging.getLogger(__name__)
 
 

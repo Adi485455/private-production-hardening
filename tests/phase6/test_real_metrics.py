@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -64,7 +64,7 @@ def test_real_conditions_increment_every_operational_metric(tmp_path: Path, monk
     dq.enqueue(DreamJob(tenant_id="t1", trigger_event_ids=("m-1",)))
     claimed = dq.claim_next(DreamEngine())
     assert claimed is not None
-    old_ts = (datetime.now(timezone.utc) - timedelta(seconds=120)).isoformat()
+    old_ts = (datetime.now(UTC) - timedelta(seconds=120)).isoformat()
     with dq._connect() as conn:
         row = conn.execute("SELECT record_json FROM dream_jobs WHERE job_id = ?", (claimed.job_id,)).fetchone()
         data = json.loads(row["record_json"])

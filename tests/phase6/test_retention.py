@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -45,7 +45,7 @@ def test_retention_dry_run_and_apply_preserves_history(tmp_path: Path, monkeypat
     db_path = tmp_path / "memories.sqlite3"
     repo = SQLiteMemoryRepository(db_path)
     svc = PersistentMemoryService(repo)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     old_mem = svc.create(
         Memory(
@@ -151,7 +151,7 @@ def test_retention_hard_delete_uses_erasure_path_and_retrieval_handles_missing_e
     obj = ObjectStore(tmp_path / "objects")
     ev_reg = EvidenceRegistry(tmp_path / "evidence", obj, sqlite_repository=repo)
     svc = PersistentMemoryService(repo)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Create an already-archived memory older than hard_delete_after_days
     old_archived = svc.create(

@@ -69,7 +69,7 @@ def test_non_chat_503_outside_fault_window_fails_error_rate_gate(tmp_path: Path)
     rb = _load_run_benchmark()
 
     class _Ret503Handler(BaseHTTPRequestHandler):
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             n = int(self.headers.get("Content-Length", "0"))
             if n:
                 self.rfile.read(n)
@@ -85,7 +85,7 @@ def test_non_chat_503_outside_fault_window_fails_error_rate_gate(tmp_path: Path)
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, format: str, *args) -> None:  # noqa: A002
+        def log_message(self, format: str, *args) -> None:
             return
 
     server = HTTPServer(("127.0.0.1", 0), _Ret503Handler)

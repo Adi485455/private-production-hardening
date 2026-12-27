@@ -1,8 +1,8 @@
 """Tests for salted-hash API keys, scopes, rotation, revocation, admin endpoints, and CLI."""
 
 import json
-from contextlib import closing
 import sqlite3
+from contextlib import closing
 
 from fastapi.testclient import TestClient
 

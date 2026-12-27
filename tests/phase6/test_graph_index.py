@@ -1,7 +1,6 @@
 """Unit tests for the FalkorDB graph index."""
 
-from datetime import datetime, timezone
-from uuid import uuid4
+from datetime import UTC, datetime
 
 import pytest
 
@@ -39,7 +38,7 @@ class FakeGraph:
 
 
 def make_memory(entity_ids=()):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     return Memory(
         memory_id=MemoryId.new(),

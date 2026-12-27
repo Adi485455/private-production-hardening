@@ -1,7 +1,7 @@
 """Dream Engine orchestration foundation."""
 
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from memory_engine.dreaming.config import DreamConfig
 from memory_engine.dreaming.models import (
@@ -28,7 +28,7 @@ class DreamEngine:
         return replace(
             job,
             status=DreamJobStatus.RUNNING,
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             attempt=job.attempt + 1,
             error=None,
     )
@@ -48,7 +48,7 @@ class DreamEngine:
         return replace(
             job,
             status=DreamJobStatus.COMPLETED,
-            completed_at=datetime.now(timezone.utc),
+            completed_at=datetime.now(UTC),
             error=None,
         )
 

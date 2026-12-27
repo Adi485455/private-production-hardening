@@ -6,7 +6,7 @@ import pytest
 
 from memory_engine.api.orchestrator import MemoryOrchestrator
 from memory_engine.kernel.events import MemoryDomainEvent, MemoryEventType
-from memory_engine.kernel.ids import EventId, MemoryId
+from memory_engine.kernel.ids import EventId
 from memory_engine.kernel.models import Memory, MemoryType
 from memory_engine.storage import (
     EvidenceRegistry,
@@ -67,7 +67,8 @@ def test_atomic_evidence_rolls_back_on_memory_failure_and_gc_sweeps_orphan(tmp_p
 
 
 def test_sweep_orphans_respects_default_1h_min_age(tmp_path):
-    import os, time
+    import os
+    import time
 
     obj_store = ObjectStore(tmp_path / "objects")
     fresh_hash = obj_store.put(b"just written before commit")

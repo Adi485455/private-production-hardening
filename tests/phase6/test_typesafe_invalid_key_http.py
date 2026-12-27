@@ -7,7 +7,11 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from memory_engine.api.app import app
-from memory_engine.api.dependencies import get_evidence_registry, get_memory_orchestrator, get_memory_service
+from memory_engine.api.dependencies import (
+    get_evidence_registry,
+    get_memory_orchestrator,
+    get_memory_service,
+)
 from memory_engine.api.orchestrator import MemoryOrchestrator
 from memory_engine.decision.typesafe_adapter import TypeSafeJEVAdapter
 from memory_engine.storage.evidence_registry import EvidenceRegistry

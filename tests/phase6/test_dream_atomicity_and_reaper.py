@@ -1,7 +1,7 @@
 """Tests for unified Dream DB atomic completion and stuck-job lease reaper."""
 
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from memory_engine.dreaming import (
     DreamEngine,
@@ -41,7 +41,7 @@ def test_stuck_job_reaper_requeues_then_fails_after_max_attempts(tmp_path, monke
     orch = DreamOrchestrator(queue=queue, memory_service=service, result_store=result_store)
 
     # Simulate a job stuck in RUNNING from 120 seconds ago at attempt=1
-    stale_time = datetime.now(timezone.utc) - timedelta(seconds=120)
+    stale_time = datetime.now(UTC) - timedelta(seconds=120)
     job = queue.enqueue(DreamJob())
     claimed = queue.claim_next(DreamEngine())
     assert claimed is not None
@@ -68,6 +68,7 @@ def test_stuck_job_reaper_requeues_then_fails_after_max_attempts(tmp_path, monke
 
 def test_slow_reaped_job_cannot_complete_from_stale_attempt(tmp_path):
     import pytest
+
     from memory_engine.dreaming import DreamResult, StaleDreamAttemptError
 
     db_path = tmp_path / "dream.sqlite3"
@@ -80,7 +81,7 @@ def test_slow_reaped_job_cannot_complete_from_stale_attempt(tmp_path):
     assert stale_running is not None and stale_running.attempt == 1
 
     # Lease expires -> reaper resets to PENDING, another worker claims attempt=2
-    expired = replace(stale_running, started_at=datetime.now(timezone.utc) - timedelta(seconds=600))
+    expired = replace(stale_running, started_at=datetime.now(UTC) - timedelta(seconds=600))
     queue.save(expired)
     assert queue.reap_stuck_jobs(lease_timeout_seconds=10, max_attempts=3) == 1
 

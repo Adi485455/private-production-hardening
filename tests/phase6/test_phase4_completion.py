@@ -19,10 +19,17 @@ from memory_engine.api.dependencies import get_evidence_registry, get_memory_ser
 from memory_engine.api.middleware import get_rate_limiter
 from memory_engine.kernel.ids import EvidenceId, MemoryId
 from memory_engine.kernel.models import Memory, MemoryType
-from memory_engine.resilience import CircuitBreaker, is_transient_error, retry_with_backoff
+from memory_engine.resilience import (
+    CircuitBreaker,
+    is_transient_error,
+    retry_with_backoff,
+)
 from memory_engine.retrieval import RetrievalEngine
 from memory_engine.retrieval.engine import get_retrieval_breaker
-from memory_engine.storage.embeddings import DEFAULT_EMBEDDING_DIMENSION, EmbeddingService
+from memory_engine.storage.embeddings import (
+    DEFAULT_EMBEDDING_DIMENSION,
+    EmbeddingService,
+)
 from memory_engine.storage.evidence_registry import EvidenceRegistry
 from memory_engine.storage.object_store import ObjectStore
 from memory_engine.storage.persistent_memory_service import PersistentMemoryService

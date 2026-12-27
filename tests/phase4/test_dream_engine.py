@@ -1,52 +1,31 @@
+from datetime import UTC, datetime
+from uuid import NAMESPACE_DNS, uuid5
+
 import pytest
 
-from datetime import datetime, timezone
-
-from memory_engine.dreaming import DreamCandidateSelector
-from memory_engine.kernel.ids import EvidenceId, MemoryId
-from memory_engine.kernel.models import (
-    Memory,
-    MemoryStatus,
-    MemoryType,
-)
-
-from memory_engine.dreaming import (
-    DreamConfig,
-    DreamEngine,
-    DreamJob,
-    DreamJobStatus,
-    DreamResult,
-)
-from uuid import uuid5, NAMESPACE_DNS
-from memory_engine.dreaming import MemoryDiscoveryEngine
-
 from memory_engine.decision.jev import JEVAction
-from datetime import datetime, timezone
-
 from memory_engine.dreaming import (
     ConflictCandidate,
     ConsolidationDecisionEngine,
-    ConsolidationResult,
     DiscoveryResult,
-    DuplicateCandidate,
     DreamCandidateSelector,
     DreamConfig,
     DreamEngine,
     DreamJob,
     DreamJobStatus,
+    DreamOrchestrator,
     DreamQueue,
     DreamResult,
+    DuplicateCandidate,
     MemoryDiscoveryEngine,
     RelationshipCandidate,
 )
-
 from memory_engine.kernel.ids import EvidenceId, MemoryId
 from memory_engine.kernel.models import (
     Memory,
     MemoryStatus,
     MemoryType,
 )
-from memory_engine.dreaming import DreamOrchestrator
 from memory_engine.storage.persistent_memory_service import (
     PersistentMemoryService,
 )
@@ -210,7 +189,6 @@ def test_dream_queue_rejects_non_pending_job(tmp_path):
 
     with pytest.raises(ValueError, match="pending"):
         queue.enqueue(running)
-        from uuid import uuid4
 
 
 def make_candidate_memory(
@@ -221,7 +199,7 @@ def make_candidate_memory(
     status: MemoryStatus = MemoryStatus.ACTIVE,
 ) -> Memory:
     """Create a valid memory for candidate-selection tests."""
-    timestamp = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    timestamp = datetime(2026, 1, 1, tzinfo=UTC)
 
     # Convert readable test labels into valid, deterministic UUIDs.
     valid_memory_id = MemoryId(
@@ -353,7 +331,6 @@ def test_candidate_selector_does_not_mutate_memories():
     assert memory.version == original_version
     assert memory.content == original_content
 
-    from memory_engine.dreaming import MemoryDiscoveryEngine
 
 
 def test_discovery_finds_duplicate_candidates():
@@ -463,14 +440,6 @@ def test_discovery_does_not_mutate_canonical_memories():
     assert first == original_first
     assert second == original_second
 
-    from memory_engine.dreaming import (
-    ConflictCandidate,
-    ConsolidationDecisionEngine,
-    DiscoveryResult,
-    DuplicateCandidate,
-    RelationshipCandidate,
-)
-from memory_engine.decision.jev import JEVAction
 
 
 def test_consolidation_proposes_duplicate_review():
@@ -675,6 +644,7 @@ def test_orchestrator_does_not_mutate_canonical_memories(tmp_path):
 
 def test_orchestrator_persists_discovered_relationship_in_graph(tmp_path):
     from dataclasses import replace
+
     from memory_engine.kernel.ids import EntityId
     from memory_engine.storage.graph_index import GraphIndex
 

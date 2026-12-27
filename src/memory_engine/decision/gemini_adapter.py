@@ -8,7 +8,10 @@ import re
 from typing import Any
 
 from memory_engine.decision.jev import JEV, JEVAction, JEVDecision
-from memory_engine.resilience import CircuitBreaker, CircuitOpenError, is_transient_error, retry_with_backoff
+from memory_engine.resilience import (
+    CircuitBreaker,
+    retry_with_backoff,
+)
 
 _GEMINI_JEV_BREAKER = CircuitBreaker("jev:gemini")
 from memory_engine.formation.candidate import CandidateMemory

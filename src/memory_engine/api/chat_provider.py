@@ -6,7 +6,11 @@ import logging
 import os
 from typing import Protocol
 
-from memory_engine.resilience import CircuitBreaker, CircuitOpenError, retry_with_backoff
+from memory_engine.resilience import (
+    CircuitBreaker,
+    CircuitOpenError,
+    retry_with_backoff,
+)
 
 logger = logging.getLogger(__name__)
 

@@ -9,7 +9,12 @@ from typing import Any
 from memory_engine.decision.jev import JEV, JEVAction, JEVDecision
 from memory_engine.formation.candidate import CandidateMemory
 from memory_engine.kernel.models import Memory
-from memory_engine.resilience import CircuitBreaker, CircuitOpenError, is_transient_error, retry_with_backoff
+from memory_engine.resilience import (
+    CircuitBreaker,
+    CircuitOpenError,
+    is_transient_error,
+    retry_with_backoff,
+)
 
 _TYPESAFE_JEV_BREAKER = CircuitBreaker("jev:typesafe")
 
@@ -25,12 +30,10 @@ def _import_typesafe_sdk():
     if TypeSafeClient is not None and Choice is not None and Noul is not None and Score is not None:
         return Choice, Noul, Score, TypeSafeClient
     try:
-        from typesafe_sdk import (
-            Choice as _Choice,
-            Noul as _Noul,
-            Score as _Score,
-            TypeSafeClient as _TypeSafeClient,
-        )
+        from typesafe_sdk import Choice as _Choice
+        from typesafe_sdk import Noul as _Noul
+        from typesafe_sdk import Score as _Score
+        from typesafe_sdk import TypeSafeClient as _TypeSafeClient
     except ImportError as exc:
         raise ImportError(
             "typesafe_sdk is required when MEMORY_JEV_PROVIDER=typesafe. "

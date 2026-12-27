@@ -1,7 +1,7 @@
 """Concurrency tests (threads & OS processes) for duplicate memory prevention."""
 
-from concurrent.futures import ThreadPoolExecutor
 import multiprocessing
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from memory_engine.api.orchestrator import MemoryOrchestrator

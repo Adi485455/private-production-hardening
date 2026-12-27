@@ -110,8 +110,9 @@ def test_cross_tenant_isolation_across_all_endpoints_qdrant_and_graph(tmp_path, 
             # Direct Qdrant, Graph & SQLite repository calls also enforce tenant_id
             assert [r["memory_id"] for r in vec.search("Project Orion", scope="user", tenant_id="tenant_a")] == [id_a]
             assert [r["memory_id"] for r in vec.search("Project Orion", scope="user", tenant_id="tenant_b")] == [id_b]
-            from memory_engine.kernel.ids import MemoryId
             import pytest
+
+            from memory_engine.kernel.ids import MemoryId
 
             with pytest.raises(KeyError):
                 repo.get(MemoryId(value=id_b), tenant_id="tenant_a")

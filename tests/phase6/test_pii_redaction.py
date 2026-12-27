@@ -7,7 +7,10 @@ from pathlib import Path
 import pytest
 
 from memory_engine.api.orchestrator import MemoryOrchestrator
-from memory_engine.formation.pii import RegexPIIRedactor, configured_pii_redaction_enabled
+from memory_engine.formation.pii import (
+    RegexPIIRedactor,
+    configured_pii_redaction_enabled,
+)
 from memory_engine.storage.evidence_registry import EvidenceRegistry
 from memory_engine.storage.object_store import ObjectStore
 from memory_engine.storage.persistent_memory_service import PersistentMemoryService

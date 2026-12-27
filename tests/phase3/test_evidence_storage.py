@@ -1,10 +1,5 @@
 """Tests for evidence object storage and registry persistence."""
 
-import pytest
-
-from memory_engine.kernel.ids import EvidenceId
-from memory_engine.storage import EvidenceRegistry, ObjectStore
-from memory_engine.kernel.models import Evidence, Memory, MemoryType, MemoryStatus
 from datetime import timedelta
 
 import pytest
@@ -13,7 +8,9 @@ from memory_engine.kernel.events import (
     MemoryDomainEvent,
     MemoryEventType,
 )
-from memory_engine.kernel.ids import EventId, MemoryId
+from memory_engine.kernel.ids import EventId, EvidenceId, MemoryId
+from memory_engine.kernel.models import Memory, MemoryStatus, MemoryType
+from memory_engine.storage import EvidenceRegistry, ObjectStore
 from memory_engine.storage.domain_event_store import DomainEventStore
 
 
@@ -100,13 +97,10 @@ def test_registry_rejects_empty_source(tmp_path):
 
 from dataclasses import replace
 
-from memory_engine.kernel.ids import EvidenceId, MemoryId
-from memory_engine.kernel.models import Memory, MemoryType
 from memory_engine.storage import (
     CanonicalMemoryRepository,
     MemoryVersionConflictError,
-    ObjectStore,
-    PersistentMemoryService
+    PersistentMemoryService,
 )
 
 
@@ -185,7 +179,6 @@ def test_canonical_repository_accepts_valid_versioned_update(tmp_path):
     assert repository.get(memory.memory_id) == updated
 
 
-    from memory_engine.storage import PersistentMemoryService
 
 
 def test_persistent_service_recovers_canonical_memories(tmp_path):
@@ -257,7 +250,6 @@ def test_persistent_service_rejects_stale_update(tmp_path):
         )
 
 
-        from memory_engine.kernel.models import MemoryStatus
 
 
 def test_persistent_service_supersede_survives_restart(tmp_path):
@@ -481,14 +473,10 @@ def test_persistent_service_records_archive_event(tmp_path):
     ]
 
 
-    from memory_engine.kernel.events import (
-    MemoryDomainEvent,
-    MemoryEventType,
-)
-from memory_engine.kernel.ids import EventId
 from memory_engine.storage.sqlite_memory_repository import (
     SQLiteMemoryRepository,
 )
+
 
 def test_sqlite_repository_atomically_creates_memory_and_event(
     tmp_path,
@@ -628,6 +616,7 @@ def test_sqlite_repository_atomically_supersedes_memory(tmp_path):
     repository.create(memory, created_event)
 
     from dataclasses import replace
+
     from memory_engine.kernel.models import MemoryStatus
 
     superseded = replace(
@@ -668,6 +657,7 @@ def test_sqlite_repository_atomically_archives_memory(tmp_path):
     repository.create(memory, created_event)
 
     from dataclasses import replace
+
     from memory_engine.kernel.models import MemoryStatus
 
     archived = replace(
@@ -710,6 +700,7 @@ def test_sqlite_repository_rolls_back_transition_on_duplicate_event(
     repository.create(memory, created_event)
 
     from dataclasses import replace
+
     from memory_engine.kernel.models import MemoryStatus
 
     archived = replace(

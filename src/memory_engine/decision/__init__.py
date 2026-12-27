@@ -4,8 +4,8 @@ from .gemini_adapter import GeminiJEVAdapter
 from .jev import JEV, JEVAction, JEVDecision
 
 __all__ = [
-    "GeminiJEVAdapter",
     "JEV",
+    "GeminiJEVAdapter",
     "JEVAction",
     "JEVDecision",
     "TypeSafeJEVAdapter",

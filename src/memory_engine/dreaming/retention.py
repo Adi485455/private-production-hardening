@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from memory_engine.kernel.models import MemoryStatus
@@ -89,9 +89,9 @@ def run_retention_pass(
     object_store: Any = None,
 ) -> RetentionReport:
     """Evaluate retention rules for tenant_id; archive or hard-delete only when dry_run=False."""
-    current_time = now or datetime.now(timezone.utc)
+    current_time = now or datetime.now(UTC)
     if current_time.tzinfo is None:
-        current_time = current_time.replace(tzinfo=timezone.utc)
+        current_time = current_time.replace(tzinfo=UTC)
 
     all_tenant_memories = memory_service.list_memories(tenant_id=tenant_id)
     memories = [m for m in all_tenant_memories if m.status == MemoryStatus.ACTIVE]
@@ -106,7 +106,7 @@ def run_retention_pass(
     for mem in memories:
         created = mem.created_at
         if created.tzinfo is None:
-            created = created.replace(tzinfo=timezone.utc)
+            created = created.replace(tzinfo=UTC)
         age_days = (current_time - created).total_seconds() / 86400.0
 
         reasons: list[str] = []
@@ -141,7 +141,7 @@ def run_retention_pass(
         for mem in archived_memories:
             updated = mem.updated_at
             if updated.tzinfo is None:
-                updated = updated.replace(tzinfo=timezone.utc)
+                updated = updated.replace(tzinfo=UTC)
             archived_age_days = (current_time - updated).total_seconds() / 86400.0
             if archived_age_days >= policy.hard_delete_after_days:
                 hard_delete_candidates.append(

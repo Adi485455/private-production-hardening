@@ -1,7 +1,7 @@
 """Canonical domain models for the Cognitive Memory system."""
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -10,7 +10,7 @@ from .ids import EntityId, EvidenceId, MemoryId, RelationshipId
 
 def utc_now() -> datetime:
     """Return the current timezone-aware UTC timestamp."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class MemoryStatus(str, Enum):

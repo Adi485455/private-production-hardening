@@ -51,6 +51,7 @@ def get_memory_service() -> PersistentMemoryService:
     backend = os.getenv("MEMORY_INDEX_BACKEND", "external").strip().lower()
     if backend == "embedded":
         from qdrant_client import QdrantClient
+
         from memory_engine.storage.in_memory_graph import EmbeddedGraphIndex
 
         qdrant_dir = data_dir / "qdrant"

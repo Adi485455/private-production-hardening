@@ -5,7 +5,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from memory_engine.storage.embeddings import DEFAULT_EMBEDDING_DIMENSION, EmbeddingService
+from memory_engine.storage.embeddings import (
+    DEFAULT_EMBEDDING_DIMENSION,
+    EmbeddingService,
+)
 
 
 class _CountingFakeModel:

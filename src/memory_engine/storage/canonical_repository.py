@@ -20,7 +20,6 @@ from memory_engine.kernel.models import (
     Memory,
     MemoryStatus,
     MemoryType,
-    utc_now,
 )
 
 

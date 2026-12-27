@@ -7,7 +7,7 @@ import hashlib
 import json
 import shutil
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 
@@ -115,7 +115,7 @@ def create_online_backup(data_dir: Path, backup_dir: Path) -> dict[str, object]:
         shutil.copy2(tombstone_log_path, backup_dir / "tombstones.jsonl")
 
     manifest = {
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "databases": checksums,
         "object_count": object_count,
         "tombstone_log": tombstone_pos,
@@ -127,6 +127,7 @@ def create_online_backup(data_dir: Path, backup_dir: Path) -> dict[str, object]:
 def encrypt_file_aes_gcm(src_path: Path, dst_path: Path, key: bytes) -> None:
     """Encrypt a backup file using AES-256-GCM (12-byte random nonce prefix)."""
     import os
+
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     if len(key) != 32:

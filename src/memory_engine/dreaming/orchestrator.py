@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from memory_engine.dreaming.candidate_selector import (
     DreamCandidateSelector,
@@ -23,16 +23,16 @@ from memory_engine.dreaming.models import (
     DreamResult,
 )
 from memory_engine.dreaming.queue import DreamQueue, StaleDreamAttemptError
-from memory_engine.storage.persistent_memory_service import (
-    PersistentMemoryService,
-)
-from memory_engine.storage.index_sync import MemoryGraphIndex
-from memory_engine.kernel.ids import MemoryId
-from memory_engine.kernel.models import MemoryStatus
 from memory_engine.dreaming.result_store import DreamResultStore
 from memory_engine.dreaming.serialization import (
     dream_execution_from_dict,
     dream_execution_to_dict,
+)
+from memory_engine.kernel.ids import MemoryId
+from memory_engine.kernel.models import MemoryStatus
+from memory_engine.storage.index_sync import MemoryGraphIndex
+from memory_engine.storage.persistent_memory_service import (
+    PersistentMemoryService,
 )
 
 
@@ -216,7 +216,7 @@ class DreamOrchestrator:
             relationships_persisted += 1
             decision.metadata["mutation_applied"] = True
 
-        completed_at = datetime.now(timezone.utc)
+        completed_at = datetime.now(UTC)
         started_at = running.started_at or running.created_at
 
         result = DreamResult(

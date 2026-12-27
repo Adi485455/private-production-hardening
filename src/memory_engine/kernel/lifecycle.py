@@ -2,7 +2,6 @@
 
 from .models import MemoryStatus
 
-
 _ALLOWED_TRANSITIONS: dict[MemoryStatus, frozenset[MemoryStatus]] = {
     MemoryStatus.ACTIVE: frozenset(
         {

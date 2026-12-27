@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any
 import sqlite3
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
-from typing import Iterator
+from typing import Any
 
 from memory_engine.kernel.events import (
     MemoryDomainEvent,
@@ -1157,10 +1157,11 @@ class SQLiteMemoryRepository:
     ) -> dict[str, Any]:
         """Atomically claim an idempotency key or return its current state."""
         from datetime import timedelta
+
         from memory_engine.storage.migrations import _extract_tenant_from_principal
 
         resolved_tenant = tenant_id if tenant_id is not None else _extract_tenant_from_principal(principal_id)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         now_iso = now.isoformat()
         expires_iso = (now + timedelta(seconds=ttl_seconds)).isoformat()
 
@@ -1232,7 +1233,7 @@ class SQLiteMemoryRepository:
         """Mark an in-progress idempotency key completed with its cached response."""
         from datetime import timedelta
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         expires_iso = (now + timedelta(seconds=ttl_seconds)).isoformat()
         with self._lock, self._connect() as connection:
             connection.execute(
@@ -1288,7 +1289,7 @@ class SQLiteMemoryRepository:
         """Increment daily request count for tenant_id if under max_per_day."""
         if max_per_day <= 0:
             return True
-        today = datetime.now(timezone.utc).date().isoformat()
+        today = datetime.now(UTC).date().isoformat()
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -1327,7 +1328,7 @@ class SQLiteMemoryRepository:
         """Hard-erase one memory and unreferenced evidence, recording a durable tombstone."""
         from uuid import uuid4
 
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -1490,7 +1491,7 @@ class SQLiteMemoryRepository:
         """Hard-erase all canonical data for tenant_id and record a minimal tombstone."""
         from uuid import uuid4
 
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -1657,7 +1658,7 @@ class SQLiteMemoryRepository:
         """Atomically lease one unfinished erasure tombstone so two workers never run it."""
         from datetime import timedelta
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         now_iso = now.isoformat()
         expires_iso = (now + timedelta(seconds=lease_seconds)).isoformat()
         with self._lock, self._connect() as connection:
@@ -1701,7 +1702,7 @@ class SQLiteMemoryRepository:
         """Atomically lease pending index_sync_jobs so two workers never claim the same row."""
         from datetime import timedelta
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         now_iso = now.isoformat()
         expires_iso = (now + timedelta(seconds=lease_seconds)).isoformat()
         with self._lock, self._connect() as connection:
@@ -1834,7 +1835,7 @@ class SQLiteMemoryRepository:
 
         return {
             "tenant_id": tenant_id,
-            "exported_at": datetime.now(timezone.utc).isoformat(),
+            "exported_at": datetime.now(UTC).isoformat(),
             "memories": memories,
             "entities": entities,
             "domain_events": events,

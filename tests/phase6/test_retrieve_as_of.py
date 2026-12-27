@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from memory_engine.kernel.ids import MemoryId
@@ -28,7 +28,7 @@ def test_as_of_filters_future_memories_isolates_tenants_and_respects_erasure(tmp
     repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
     ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
     svc = PersistentMemoryService(repo)
-    t0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    t0 = datetime(2026, 1, 1, tzinfo=UTC)
     t1 = t0 + timedelta(days=1)
     t2 = t0 + timedelta(days=2)
 
@@ -71,8 +71,14 @@ def test_as_of_filters_future_memories_isolates_tenants_and_respects_erasure(tmp
 
 def test_http_retrieve_as_of_isolates_tenants(tmp_path: Path, monkeypatch) -> None:
     from fastapi.testclient import TestClient
+
     from memory_engine.api.app import app
-    from memory_engine.api.dependencies import get_evidence_registry, get_index_synchronizer, get_memory_service, get_vector_index
+    from memory_engine.api.dependencies import (
+        get_evidence_registry,
+        get_index_synchronizer,
+        get_memory_service,
+        get_vector_index,
+    )
     from memory_engine.api.keys import ApiKeyStore
 
     reset_retrieval_breakers()
@@ -87,7 +93,7 @@ def test_http_retrieve_as_of_isolates_tenants(tmp_path: Path, monkeypatch) -> No
     _, key_a = ks.create_key(tenant_id="tenant_a", name="a", scopes=("read", "write"))
     _, key_b = ks.create_key(tenant_id="tenant_b", name="b", scopes=("read", "write"))
 
-    t0 = datetime(2026, 2, 1, tzinfo=timezone.utc)
+    t0 = datetime(2026, 2, 1, tzinfo=UTC)
     t1 = t0 + timedelta(days=1)
     t2 = t0 + timedelta(days=2)
 

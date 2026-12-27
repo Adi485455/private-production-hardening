@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from memory_engine.kernel.models import Memory
-
 
 @dataclass(frozen=True, slots=True)
 class DuplicateCandidate:
