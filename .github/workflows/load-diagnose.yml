@@ -96,34 +96,33 @@ jobs:
             --container-name cognitive-memory-api --out diag_out/1k_8w.json || true
           snapshot "after_1k_8w"
 
-          seed_http 15000 10000
+          seed_http 15000 1000
           # Wait for async index sync queue to drain, then FAIL if SQLite or Qdrant < 15000.
           python - <<'PY'
-          import json, sqlite3, sys, time, urllib.request
-          # Wait briefly for any queued sync jobs
-          db = sqlite3.connect("/dev/null")
-          import subprocess
+          import json, subprocess, sys, time, urllib.request
           for attempt in range(30):
               out = subprocess.check_output(
                   ["docker", "exec", "cognitive-memory-api", "python", "-c",
                    "import sqlite3; c=sqlite3.connect('/app/.memory_data/memories.sqlite3'); "
                    "m=c.execute('SELECT COUNT(*) FROM memories').fetchone()[0]; "
+                   "a=c.execute(\"SELECT COUNT(*) FROM memories WHERE status='active'\").fetchone()[0]; "
                    "p=c.execute(\"SELECT COUNT(*) FROM index_sync_jobs WHERE status IN ('pending','processing')\").fetchone()[0]; "
-                   "print(f'{m},{p}')"],
+                   "f=c.execute(\"SELECT COUNT(*) FROM index_sync_jobs WHERE status IN ('failed','dead_letter')\").fetchone()[0]; "
+                   "print(f'{m},{a},{p},{f}')"],
                   text=True,
               ).strip()
-              sql_count, pending_sync = (int(x) for x in out.split(","))
+              sql_count, active_count, pending_sync, failed_sync = (int(x) for x in out.split(","))
               with urllib.request.urlopen("http://127.0.0.1:6333/collections/cognitive_memories", timeout=10) as resp:
                   q_data = json.loads(resp.read().decode("utf-8"))
               q_count = int(q_data.get("result", {}).get("points_count") or 0)
-              print(f"count_check attempt={attempt+1}: sqlite_memories={sql_count} qdrant_points={q_count} pending_sync={pending_sync}", flush=True)
+              print(f"count_check attempt={attempt+1}: sqlite={sql_count} active={active_count} qdrant={q_count} pending_sync={pending_sync} failed_sync={failed_sync}", flush=True)
               if sql_count >= 15000 and q_count >= 15000:
                   break
               if pending_sync == 0 and attempt >= 3:
                   break
               time.sleep(5)
           if sql_count < 15000 or q_count < 15000:
-              print(f"ERROR: seed count mismatch: sqlite={sql_count}, qdrant={q_count} (expected >= 15000 each)", file=sys.stderr)
+              print(f"ERROR: seed count mismatch: sqlite={sql_count}, active={active_count}, qdrant={q_count}, pending={pending_sync}, failed={failed_sync} (expected >= 15000 each)", file=sys.stderr)
               sys.exit(1)
           print(f"OK: verified sqlite_memories={sql_count}, qdrant_points={q_count}")
           PY
