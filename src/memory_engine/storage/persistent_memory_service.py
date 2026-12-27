@@ -173,10 +173,16 @@ class PersistentMemoryService:
             return memory
 
     def get(self, memory_id: MemoryId, *, tenant_id: str | None = None) -> Memory:
-        """Retrieve a canonical memory, optionally enforcing tenant_id."""
-        with self._lock:
-            if tenant_id is not None and self._sqlite_mode:
+        """Retrieve a canonical memory, optionally enforcing tenant_id.
+
+        In SQLite WAL mode, reads run without holding the service write lock so
+        concurrent retrievals do not serialize behind each other or behind writers.
+        """
+        if self._sqlite_mode:
+            if tenant_id is not None:
                 return self.repository.get(memory_id, tenant_id=tenant_id)
+            return self.repository.get(memory_id)
+        with self._lock:
             mem = self.repository.get(memory_id)
             if tenant_id is not None and mem.tenant_id != tenant_id:
                 raise KeyError(f"Memory not found: {memory_id}")
@@ -184,9 +190,11 @@ class PersistentMemoryService:
 
     def list_memories(self, *, tenant_id: str | None = None) -> tuple[Memory, ...]:
         """Return canonical memories, optionally filtered by tenant_id."""
-        with self._lock:
-            if tenant_id is not None and self._sqlite_mode:
+        if self._sqlite_mode:
+            if tenant_id is not None:
                 return self.repository.list_memories(tenant_id=tenant_id)
+            return self.repository.list_memories()
+        with self._lock:
             memories = self.repository.list_memories()
             if tenant_id is not None:
                 return tuple(m for m in memories if m.tenant_id == tenant_id)
@@ -201,10 +209,10 @@ class PersistentMemoryService:
         limit: int | None = None,
     ) -> tuple[Memory, ...]:
         """Return bounded memories filtered by tenant_id, scope, and status via SQL when available."""
+        scoped_fn = getattr(self.repository, "list_scoped_memories", None)
+        if self._sqlite_mode and scoped_fn is not None:
+            return scoped_fn(tenant_id=tenant_id, scope=scope, status=status, limit=limit)
         with self._lock:
-            scoped_fn = getattr(self.repository, "list_scoped_memories", None)
-            if self._sqlite_mode and scoped_fn is not None:
-                return scoped_fn(tenant_id=tenant_id, scope=scope, status=status, limit=limit)
             items = [
                 m for m in self.repository.list_memories()
                 if getattr(m, "tenant_id", "default") == tenant_id
@@ -217,10 +225,10 @@ class PersistentMemoryService:
 
     def sum_active_content_length(self, *, tenant_id: str, scope: str) -> int:
         """Return total character length of ACTIVE memory content for (tenant_id, scope)."""
+        agg_fn = getattr(self.repository, "sum_active_content_length", None)
+        if self._sqlite_mode and agg_fn is not None:
+            return int(agg_fn(tenant_id=tenant_id, scope=scope))
         with self._lock:
-            agg_fn = getattr(self.repository, "sum_active_content_length", None)
-            if self._sqlite_mode and agg_fn is not None:
-                return int(agg_fn(tenant_id=tenant_id, scope=scope))
             return sum(
                 len(m.content)
                 for m in self.list_memories(tenant_id=tenant_id)

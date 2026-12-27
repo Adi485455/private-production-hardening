@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,6 +47,7 @@ class SQLiteMemoryRepository:
     def __init__(self, database_path: str | Path) -> None:
         self.database_path = str(database_path)
         self._lock = RLock()
+        self._read_local = threading.local()
 
         if self.database_path != ":memory:":
             Path(self.database_path).parent.mkdir(
@@ -702,19 +704,46 @@ class SQLiteMemoryRepository:
             ),
         )
 
+    def _read_connection(self) -> sqlite3.Connection:
+        """Return a thread-local reusable read connection (avoids per-call open/PRAGMA overhead)."""
+        if self.database_path == ":memory:":
+            raise RuntimeError("Use _connect() for :memory: databases")
+        conn = getattr(self._read_local, "conn", None)
+        if conn is None:
+            conn = sqlite3.connect(self.database_path, timeout=30.0)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA busy_timeout = 30000")
+            conn.execute("PRAGMA query_only = ON")
+            self._read_local.conn = conn
+        return conn
+
     def get(self, memory_id: MemoryId, *, tenant_id: str | None = None) -> Memory:
-        """Retrieve a canonical memory, optionally enforcing tenant isolation."""
-        with self._lock, self._connect() as connection:
-            if tenant_id is None:
-                row = connection.execute(
-                    "SELECT record_json FROM memories WHERE memory_id = ?",
-                    (str(memory_id),),
-                ).fetchone()
-            else:
-                row = connection.execute(
-                    "SELECT record_json FROM memories WHERE memory_id = ? AND tenant_id = ?",
-                    (str(memory_id), tenant_id),
-                ).fetchone()
+        """Retrieve a canonical memory, optionally enforcing tenant isolation.
+
+        WAL mode allows concurrent readers without blocking writers or other readers.
+        """
+        if self.database_path == ":memory:":
+            with self._connect() as connection:
+                return self._get_on_conn(connection, memory_id, tenant_id=tenant_id)
+        return self._get_on_conn(self._read_connection(), memory_id, tenant_id=tenant_id)
+
+    def _get_on_conn(
+        self,
+        connection: sqlite3.Connection,
+        memory_id: MemoryId,
+        *,
+        tenant_id: str | None = None,
+    ) -> Memory:
+        if tenant_id is None:
+            row = connection.execute(
+                "SELECT record_json FROM memories WHERE memory_id = ?",
+                (str(memory_id),),
+            ).fetchone()
+        else:
+            row = connection.execute(
+                "SELECT record_json FROM memories WHERE memory_id = ? AND tenant_id = ?",
+                (str(memory_id), tenant_id),
+            ).fetchone()
 
         if row is None:
             raise KeyError(f"Memory not found: {memory_id}")
@@ -725,8 +754,8 @@ class SQLiteMemoryRepository:
         )
 
     def list_memories(self, *, tenant_id: str | None = None) -> tuple[Memory, ...]:
-        """Return canonical memories, optionally filtered by tenant_id."""
-        with self._lock, self._connect() as connection:
+        """Return canonical memories, optionally filtered by tenant_id (lock-free WAL read)."""
+        with self._connect() as connection:
             if tenant_id is None:
                 rows = connection.execute(
                     "SELECT memory_id, record_json FROM memories ORDER BY memory_id"
@@ -766,7 +795,7 @@ class SQLiteMemoryRepository:
         if limit is not None:
             sql += " LIMIT ?"
             params.append(max(1, int(limit)))
-        with self._lock, self._connect() as connection:
+        with self._connect() as connection:
             rows = connection.execute(sql, tuple(params)).fetchall()
         return tuple(
             self._deserialize_memory(row["memory_id"], row["record_json"])
@@ -775,15 +804,16 @@ class SQLiteMemoryRepository:
 
     def sum_active_content_length(self, *, tenant_id: str, scope: str) -> int:
         """Return total character length of ACTIVE memory content for (tenant_id, scope)."""
-        with self._lock, self._connect() as connection:
-            row = connection.execute(
-                """
-                SELECT COALESCE(SUM(LENGTH(json_extract(record_json, '$.content'))), 0)
-                FROM memories
-                WHERE tenant_id = ? AND scope = ? AND status = 'active'
-                """,
-                (tenant_id, scope),
-            ).fetchone()
+        sql = """
+            SELECT COALESCE(SUM(LENGTH(json_extract(record_json, '$.content'))), 0)
+            FROM memories
+            WHERE tenant_id = ? AND scope = ? AND status = 'active'
+        """
+        if self.database_path == ":memory:":
+            with self._connect() as connection:
+                row = connection.execute(sql, (tenant_id, scope)).fetchone()
+        else:
+            row = self._read_connection().execute(sql, (tenant_id, scope)).fetchone()
         return int(row[0]) if row and row[0] is not None else 0
 
     def list_events(self) -> tuple[MemoryDomainEvent, ...]:
