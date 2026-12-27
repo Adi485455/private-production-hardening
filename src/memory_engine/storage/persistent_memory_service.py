@@ -211,6 +211,26 @@ class PersistentMemoryService:
                 raise KeyError(f"Memory not found: {memory_id}")
             return mem
 
+    def get_many(
+        self,
+        memory_ids: list[str] | tuple[str, ...],
+        *,
+        tenant_id: str | None = None,
+    ) -> dict[str, Memory]:
+        """Fetch multiple canonical memories in one batched SQL query when available."""
+        batch_fn = getattr(self.repository, "get_many", None)
+        if self._sqlite_mode and batch_fn is not None:
+            return batch_fn(memory_ids, tenant_id=tenant_id)
+        results: dict[str, Memory] = {}
+        for mid in dict.fromkeys(str(x) for x in memory_ids if x):
+            try:
+                mem = self.get(MemoryId(value=mid), tenant_id=tenant_id)
+                if tenant_id is None or mem.tenant_id == tenant_id:
+                    results[str(mem.memory_id)] = mem
+            except (KeyError, ValueError):
+                continue
+        return results
+
     def list_memories(self, *, tenant_id: str | None = None) -> tuple[Memory, ...]:
         """Return canonical memories, optionally filtered by tenant_id."""
         if self._sqlite_mode:

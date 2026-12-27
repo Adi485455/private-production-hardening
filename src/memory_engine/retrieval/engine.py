@@ -256,6 +256,10 @@ class RetrievalEngine:
 
         # 3. Lexical fallback if indexes are unavailable or disabled
         all_ids = list(dict.fromkeys([*vector_ranks.keys(), *graph_ranks.keys()]))
+        max_candidates = max(candidate_limit * 2, 40)
+        timings_ms["vector_count"] = float(len(vector_ranks))
+        timings_ms["graph_count"] = float(len(graph_ranks))
+        timings_ms["candidate_count"] = float(len(all_ids))
         used_lexical = False
         if not all_ids and (self.vector_index is None or not vector_ok):
             t_lex = time.perf_counter()
@@ -291,14 +295,28 @@ class RetrievalEngine:
         else:
             retrieval_mode = "lexical"
 
-        # 4. Verify in canonical SQLite & compute RRF + importance/confidence score
+        # 4. Verify in canonical SQLite (bounded, batched) & compute RRF + importance/confidence score
         t_sqlite = time.perf_counter()
-        scored_items: list[tuple[float, RankedMemoryResult]] = []
-        for mid in all_ids:
+        bounded_ids = all_ids[:max_candidates]
+        timings_ms["loaded_candidate_count"] = float(len(bounded_ids))
+        get_many_fn = getattr(self.memory_service, "get_many", None)
+        loaded_map: dict[str, Memory] = {}
+        if get_many_fn is not None and bounded_ids:
             try:
-                memory = self._get_tenant_memory(MemoryId(value=mid), tenant_id)
-            except (KeyError, ValueError):
-                continue
+                loaded_map = get_many_fn(bounded_ids, tenant_id=tenant_id)
+            except TypeError:
+                loaded_map = get_many_fn(bounded_ids)
+        scored_items: list[tuple[float, RankedMemoryResult]] = []
+        for mid in bounded_ids:
+            if get_many_fn is not None:
+                memory = loaded_map.get(mid)
+                if memory is None:
+                    continue
+            else:
+                try:
+                    memory = self._get_tenant_memory(MemoryId(value=mid), tenant_id)
+                except (KeyError, ValueError):
+                    continue
 
             if memory.tenant_id != tenant_id or memory.status != MemoryStatus.ACTIVE or memory.scope != scope:
                 continue

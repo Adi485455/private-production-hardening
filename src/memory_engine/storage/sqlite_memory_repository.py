@@ -729,6 +729,41 @@ class SQLiteMemoryRepository:
                 return self._get_on_conn(connection, memory_id, tenant_id=tenant_id)
         return self._get_on_conn(self._read_connection(), memory_id, tenant_id=tenant_id)
 
+    def get_many(
+        self,
+        memory_ids: list[str] | tuple[str, ...],
+        *,
+        tenant_id: str | None = None,
+    ) -> dict[str, Memory]:
+        """Fetch multiple canonical memories in one batched SQL query on the read connection."""
+        unique_ids = list(dict.fromkeys(str(mid) for mid in memory_ids if mid))
+        if not unique_ids:
+            return {}
+        results: dict[str, Memory] = {}
+        # SQLite parameter limit safety (default 999): chunk cleanly if ever exceeded.
+        chunk_size = 500
+
+        def _fetch(connection: sqlite3.Connection) -> None:
+            for i in range(0, len(unique_ids), chunk_size):
+                chunk = unique_ids[i : i + chunk_size]
+                placeholders = ",".join("?" for _ in chunk)
+                if tenant_id is None:
+                    sql = f"SELECT memory_id, record_json FROM memories WHERE memory_id IN ({placeholders})"
+                    params: tuple[Any, ...] = tuple(chunk)
+                else:
+                    sql = f"SELECT memory_id, record_json FROM memories WHERE tenant_id = ? AND memory_id IN ({placeholders})"
+                    params = (tenant_id, *chunk)
+                for row in connection.execute(sql, params).fetchall():
+                    mid = str(row["memory_id"])
+                    results[mid] = self._deserialize_memory(mid, row["record_json"])
+
+        if self.database_path == ":memory:":
+            with self._connect() as connection:
+                _fetch(connection)
+        else:
+            _fetch(self._read_connection())
+        return results
+
     def _get_on_conn(
         self,
         connection: sqlite3.Connection,
