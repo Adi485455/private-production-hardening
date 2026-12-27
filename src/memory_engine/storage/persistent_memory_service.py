@@ -57,6 +57,21 @@ class PersistentMemoryService:
         if not self._sqlite_mode:
             for memory in self.repository.list_memories():
                 self.manager._memories[memory.memory_id] = memory
+        from collections import OrderedDict
+
+        self._scope_len_cache: OrderedDict[tuple[str, str], tuple[float, int]] = OrderedDict()
+        self._scope_len_cache_max = 10_000
+        self._scope_len_cache_ttl_s = 30.0
+
+    def _invalidate_scope_len(self, tenant_id: str | None = None, scope: str | None = None) -> None:
+        with self._lock:
+            if tenant_id is None:
+                self._scope_len_cache.clear()
+            elif scope is None:
+                for k in [k for k in self._scope_len_cache if k[0] == tenant_id]:
+                    del self._scope_len_cache[k]
+            else:
+                self._scope_len_cache.pop((tenant_id, scope), None)
 
     def list_events(self) -> tuple[MemoryDomainEvent, ...]:
         """Return durable domain events."""
@@ -100,6 +115,7 @@ class PersistentMemoryService:
                 self.repository.create(memory)
                 self.event_store.append(event)
                 self.manager._memories[memory.memory_id] = memory
+            self._scope_len_cache.pop((memory.tenant_id, memory.scope), None)
 
             if self.index_synchronizer is not None:
                 try:
@@ -224,16 +240,36 @@ class PersistentMemoryService:
             return tuple(items)
 
     def sum_active_content_length(self, *, tenant_id: str, scope: str) -> int:
-        """Return total character length of ACTIVE memory content for (tenant_id, scope)."""
+        """Return total character length of ACTIVE memory content for (tenant_id, scope).
+
+        Uses a bounded (10k entries, 30s TTL) cache invalidated on mutations so
+        ranking cost stays O(1) and independent of tenant memory count.
+        """
+        import time as _time
+
+        key = (tenant_id, scope)
+        now = _time.monotonic()
+        with self._lock:
+            cached = self._scope_len_cache.get(key)
+            if cached is not None and (now - cached[0]) <= self._scope_len_cache_ttl_s:
+                self._scope_len_cache.move_to_end(key)
+                return cached[1]
         agg_fn = getattr(self.repository, "sum_active_content_length", None)
         if self._sqlite_mode and agg_fn is not None:
-            return int(agg_fn(tenant_id=tenant_id, scope=scope))
+            total = int(agg_fn(tenant_id=tenant_id, scope=scope))
+        else:
+            with self._lock:
+                total = sum(
+                    len(m.content)
+                    for m in self.list_memories(tenant_id=tenant_id)
+                    if m.scope == scope and m.status == MemoryStatus.ACTIVE
+                )
         with self._lock:
-            return sum(
-                len(m.content)
-                for m in self.list_memories(tenant_id=tenant_id)
-                if m.scope == scope and m.status == MemoryStatus.ACTIVE
-            )
+            self._scope_len_cache[key] = (now, total)
+            self._scope_len_cache.move_to_end(key)
+            while len(self._scope_len_cache) > self._scope_len_cache_max:
+                self._scope_len_cache.popitem(last=False)
+        return total
 
     def record_dream_relationship(
         self,
@@ -467,6 +503,7 @@ class PersistentMemoryService:
                 actor_tenant_id=actor_tenant_id,
                 reason=reason,
             )
+            self._invalidate_scope_len(tenant_id)
             self.manager._memories.pop(memory_id, None)
         if erased_content is not None:
             try:
@@ -567,6 +604,7 @@ class PersistentMemoryService:
                 actor_key_id=actor_key_id,
                 actor_tenant_id=actor_tenant_id,
             )
+            self._invalidate_scope_len(tenant_id)
             removed_ids = result.pop("memory_ids", [])
             for mid in removed_ids:
                 self.manager._memories.pop(MemoryId(value=mid), None)
