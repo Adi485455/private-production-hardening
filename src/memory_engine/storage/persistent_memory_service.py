@@ -288,6 +288,13 @@ class PersistentMemoryService:
         reason: str = "",
     ) -> dict:
         """Persist a Dream relation in canonical storage."""
+        from memory_engine.formation.pii import (
+            RegexPIIRedactor,
+            configured_pii_redaction_enabled,
+        )
+
+        if reason and configured_pii_redaction_enabled():
+            reason = RegexPIIRedactor().redact(reason)
         writer = getattr(self.repository, "upsert_dream_relationship", None)
         if writer is None:
             raise RuntimeError("Canonical repository cannot store relationships")

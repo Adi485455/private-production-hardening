@@ -121,3 +121,74 @@ def test_pii_redaction_applied_on_create_patch_and_dream_writes(tmp_path: Path, 
         assert "[REDACTED_SSN]" in r_patch.json()["content"]
     finally:
         app.dependency_overrides.clear()
+
+
+def test_pii_redaction_covers_dream_merge_and_relationship_reason(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from memory_engine.dreaming.models import DreamJob
+    from memory_engine.dreaming.orchestrator import DreamOrchestrator
+    from memory_engine.dreaming.queue import DreamQueue
+    from memory_engine.dreaming.result_store import DreamResultStore
+    from memory_engine.kernel.ids import MemoryId
+    from memory_engine.kernel.models import Memory, MemoryType
+
+    monkeypatch.setenv("MEMORY_PII_REDACTION_ENABLED", "true")
+
+    repo = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
+    obj = ObjectStore(tmp_path / "objects")
+    ev = EvidenceRegistry(tmp_path / "evidence", obj, sqlite_repository=repo)
+    svc = PersistentMemoryService(repo)
+
+    e1 = ev.register(b"Contact [REDACTED_EMAIL] for project Apollo", source="chat")
+    e2 = ev.register(b"Please contact [REDACTED_EMAIL] for project Apollo", source="chat")
+    m1 = svc.create(
+        Memory(
+            memory_id=MemoryId.new(),
+            content="Contact bob@secret.org for project Apollo",
+            memory_type=MemoryType.SEMANTIC,
+            evidence_ids=(e1.evidence_id,),
+            scope="user",
+            confidence=0.9,
+        )
+    )
+    m2 = svc.create(
+        Memory(
+            memory_id=MemoryId.new(),
+            content="Please contact bob@secret.org for project Apollo",
+            memory_type=MemoryType.SEMANTIC,
+            evidence_ids=(e2.evidence_id,),
+            scope="user",
+            confidence=0.85,
+        )
+    )
+    assert "bob@secret.org" not in m1.content
+    assert "[REDACTED_EMAIL]" in m1.content
+
+    # Dream auto-merge path preserves redacted content and does not leak raw PII.
+    queue = DreamQueue(tmp_path / "dream.sqlite3")
+    results = DreamResultStore(tmp_path / "dream.sqlite3")
+    dream = DreamOrchestrator(
+        memory_service=svc,
+        queue=queue,
+        result_store=results,
+        auto_consolidate_duplicates=True,
+    )
+    queue.enqueue(DreamJob(trigger_event_ids=("auto_consolidate",)))
+    dream.run_next()
+    primary = svc.get(m1.memory_id)
+    assert "bob@secret.org" not in primary.content
+    assert "[REDACTED_EMAIL]" in primary.content
+
+    # Dream relationship reason path redacts PII before persisting.
+    rel = svc.record_dream_relationship(
+        str(m1.memory_id),
+        str(m2.memory_id),
+        relation_type="shares_entity",
+        confidence=0.9,
+        reason="Shared email bob@secret.org and phone 415-555-0199",
+    )
+    assert "bob@secret.org" not in rel["reason"]
+    assert "415-555-0199" not in rel["reason"]
+    assert "[REDACTED_EMAIL]" in rel["reason"]
+    assert "[REDACTED_PHONE]" in rel["reason"]
