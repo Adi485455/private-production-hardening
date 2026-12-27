@@ -124,6 +124,10 @@ def validate_production_secrets(db_path: str | None = None) -> None:
             raise RuntimeError(
                 "MEMORY_ENV=production refuses weak or short (<12 chars) API keys."
             )
+    if os.getenv("MEMORY_CHAT_PROVIDER", "gemini").strip().lower() == "stub":
+        raise RuntimeError(
+            "MEMORY_CHAT_PROVIDER=stub is forbidden when MEMORY_ENV=production."
+        )
 
 
 def _seconds_until_utc_midnight() -> int:

@@ -141,10 +141,26 @@ class GroqChatProvider:
             raise ChatProviderError(f"Groq chat failed after retry: {type(exc).__name__}") from exc
 
 
+class StubChatProvider:
+    """Deterministic load-test-only chat provider. Forbidden in MEMORY_ENV=production."""
+
+    provider_name = "stub"
+
+    def generate(self, *, system_prompt: str, user_prompt: str) -> str:
+        return "stub-response"
+
+
 def build_chat_provider() -> ChatProvider:
     """Build the configured ChatProvider from MEMORY_CHAT_PROVIDER."""
     provider = os.getenv("MEMORY_CHAT_PROVIDER", "gemini").strip().lower()
     timeout = float(os.getenv("MEMORY_CHAT_TIMEOUT_SECONDS", "20"))
+
+    if provider == "stub":
+        if os.getenv("MEMORY_ENV", "development").strip().lower() == "production":
+            raise ChatProviderConfigError(
+                "MEMORY_CHAT_PROVIDER=stub is forbidden when MEMORY_ENV=production."
+            )
+        return StubChatProvider()
 
     if provider == "gemini":
         api_key = os.getenv("GEMINI_API_KEY", "").strip()

@@ -6,7 +6,7 @@ services:
       MEMORY_ENV: development
       MEMORY_API_KEYS: "${SMOKE_API_KEY}"
       MEMORY_METRICS_TOKEN: "${SMOKE_METRICS_TOKEN}"
-      MEMORY_CHAT_PROVIDER: gemini
+      MEMORY_CHAT_PROVIDER: stub
       GEMINI_API_KEY: ""
       MEMORY_WARM_EMBEDDINGS_ON_STARTUP: "true"
       # Raised strictly in CI test override so unpaced load-smoke/load-soak
