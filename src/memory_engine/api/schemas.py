@@ -98,6 +98,7 @@ class MemorySearchRequest(BaseModel):
         le=1.0,
     )
     max_context_tokens: int = Field(default=3000, ge=100, le=16000)
+    as_of: datetime | None = None
 
 
 class MemorySearchResult(BaseModel):

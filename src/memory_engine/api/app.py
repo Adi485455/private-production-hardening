@@ -1201,6 +1201,7 @@ def retrieve_memories(
             limit=request.limit,
             score_threshold=request.score_threshold,
             max_context_tokens=request.max_context_tokens,
+            as_of=request.as_of,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

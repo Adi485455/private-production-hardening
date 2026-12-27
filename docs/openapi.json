@@ -736,6 +736,18 @@
         "additionalProperties": false,
         "description": "Request for semantic memory retrieval.",
         "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
           "limit": {
             "default": 10,
             "maximum": 100.0,

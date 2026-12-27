@@ -67,3 +67,75 @@ def test_as_of_filters_future_memories_isolates_tenants_and_respects_erasure(tmp
     # Without as_of, both active t1 memories appear (still no erased or t2)
     res_now = eng.retrieve("fact", scope="user", tenant_id="t1", limit=10)
     assert {str(item.memory.memory_id) for item in res_now.items} == {str(m_old.memory_id), str(m_new.memory_id)}
+
+
+def test_http_retrieve_as_of_isolates_tenants(tmp_path: Path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+    from memory_engine.api.app import app
+    from memory_engine.api.dependencies import get_evidence_registry, get_index_synchronizer, get_memory_service, get_vector_index
+    from memory_engine.api.keys import ApiKeyStore
+
+    reset_retrieval_breakers()
+    monkeypatch.setenv("MEMORY_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("MEMORY_API_KEYS", raising=False)
+    monkeypatch.setenv("MEMORY_KEY_PEPPER", "test-pepper-at-least-16-chars")
+    db_path = tmp_path / "memories.sqlite3"
+    repo = SQLiteMemoryRepository(db_path)
+    ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+    svc = PersistentMemoryService(repo)
+    ks = ApiKeyStore(db_path)
+    _, key_a = ks.create_key(tenant_id="tenant_a", name="a", scopes=("read", "write"))
+    _, key_b = ks.create_key(tenant_id="tenant_b", name="b", scopes=("read", "write"))
+
+    t0 = datetime(2026, 2, 1, tzinfo=timezone.utc)
+    t1 = t0 + timedelta(days=1)
+    t2 = t0 + timedelta(days=2)
+
+    def _add(tenant: str, text: str, ts: datetime) -> Memory:
+        ev = ev_reg.prepare(text.encode(), source="test", tenant_id=tenant)
+        return svc.create(
+            Memory(
+                memory_id=MemoryId.new(),
+                content=text,
+                memory_type=MemoryType.SEMANTIC,
+                evidence_ids=(ev.evidence_id,),
+                scope="user",
+                tenant_id=tenant,
+                created_at=ts,
+                updated_at=ts,
+                learned_at=ts,
+            ),
+            evidence=ev,
+        )
+
+    m_a_old = _add("tenant_a", "alpha old", t0)
+    _add("tenant_a", "alpha new", t2)
+    _add("tenant_b", "alpha secret tenant_b", t0)
+
+    class _Sync:
+        graph_index = EmbeddedGraphIndex()
+
+    app.dependency_overrides[get_memory_service] = lambda: svc
+    app.dependency_overrides[get_evidence_registry] = lambda: ev_reg
+    app.dependency_overrides[get_vector_index] = lambda: _StaticVec([str(m_a_old.memory_id)])
+    app.dependency_overrides[get_index_synchronizer] = lambda: _Sync()
+    try:
+        client = TestClient(app)
+        r = client.post(
+            "/v1/memories/retrieve",
+            headers={"X-API-Key": key_a},
+            json={"query": "alpha", "scope": "user", "limit": 5, "as_of": t1.isoformat()},
+        )
+        assert r.status_code == 200, r.text
+        ids = [it["memory"]["memory_id"] for it in r.json()["items"]]
+        assert ids == [str(m_a_old.memory_id)]
+
+        r_b = client.post(
+            "/v1/memories/retrieve",
+            headers={"X-API-Key": key_b},
+            json={"query": "alpha", "scope": "user", "limit": 5, "as_of": t1.isoformat()},
+        )
+        assert r_b.status_code == 200, r_b.text
+        assert str(m_a_old.memory_id) not in [it["memory"]["memory_id"] for it in r_b.json()["items"]]
+    finally:
+        app.dependency_overrides.clear()
