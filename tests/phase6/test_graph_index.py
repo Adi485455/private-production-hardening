@@ -191,6 +191,7 @@ def test_search_related_memories_returns_graph_results():
             "memory_type": "semantic",
             "scope": "user",
             "version": 1,
+            "graph_score": 1.0,
         }
     ]
 
@@ -221,7 +222,7 @@ def test_expand_from_memories_uses_seed_ids_and_scope_filters():
     assert params == {
         "memory_ids": ["seed-id"], "scope": "project-a", "limit": 4,
     }
-    assert results == [{"memory_id": "neighbor-id"}]
+    assert results == [{"memory_id": "neighbor-id", "graph_score": 1000.0}]
 
 
 def test_upsert_memory_relationship_is_idempotently_keyed():

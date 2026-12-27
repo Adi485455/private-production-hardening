@@ -128,16 +128,18 @@ class EmbeddedGraphIndex:
             raise ValueError("limit must be at least 1")
         with self._lock:
             target_key = f"{tenant_id}:{entity_id}"
-            results = []
+            matches: dict[str, dict[str, Any]] = {}
             for mid, eid in self._mentions:
                 if eid != target_key:
                     continue
                 mem = self._memories.get(mid)
                 if mem and mem.get("tenant_id", "default") == tenant_id and mem["scope"] == scope and mem["status"] == "active":
-                    results.append(mem)
-                    if len(results) >= limit:
-                        break
-            return results
+                    matches[mid] = mem
+            ordered = sorted(
+                matches.values(),
+                key=lambda m: (-float(m.get("importance") or 0.0), m["memory_id"]),
+            )[:limit]
+            return [{**m, "graph_score": 1.0} for m in ordered]
 
     def expand_from_memories(
         self,
@@ -153,36 +155,51 @@ class EmbeddedGraphIndex:
             return []
 
         seed_set = set(memory_ids)
-        related: list[str] = []
+        results: list[dict[str, Any]] = []
         seen: set[str] = set()
 
         with self._lock:
-            # 1. Direct memory-to-memory relationships (Dream / JEV)
+            # 1. Direct memory-to-memory relationships (Dream / JEV), ordered by confidence then importance
+            direct_scores: dict[str, float] = {}
             for rel in self._memory_relations.values():
                 if rel["status"] != "active":
                     continue
                 a, b = rel["first_id"], rel["second_id"]
                 candidate = b if a in seed_set else (a if b in seed_set else None)
-                if candidate and candidate not in seed_set and candidate not in seen:
+                if candidate and candidate not in seed_set:
                     mem = self._memories.get(candidate)
                     if mem and mem.get("tenant_id", "default") == tenant_id and mem["scope"] == scope and mem["status"] == "active":
-                        seen.add(candidate)
-                        related.append(candidate)
-                        if len(related) >= limit:
-                            return [{"memory_id": mid} for mid in related]
+                        conf = float(rel.get("confidence") or 0.0)
+                        if candidate not in direct_scores or conf > direct_scores[candidate]:
+                            direct_scores[candidate] = conf
+            ordered_direct = sorted(
+                direct_scores.items(),
+                key=lambda kv: (-kv[1], -float(self._memories[kv[0]].get("importance") or 0.0), kv[0]),
+            )
+            for mid, conf in ordered_direct:
+                seen.add(mid)
+                results.append({"memory_id": mid, "graph_score": round(1000.0 + conf, 6)})
+                if len(results) >= limit:
+                    return results
 
-            # 2. Shared entity 2-hop expansion
+            # 2. Shared entity 2-hop expansion, ordered by shared-entity count then importance
             seed_entities = {eid for mid, eid in self._mentions if mid in seed_set}
+            shared_counts: dict[str, int] = {}
             for mid, eid in self._mentions:
                 if eid in seed_entities and mid not in seed_set and mid not in seen:
                     mem = self._memories.get(mid)
                     if mem and mem.get("tenant_id", "default") == tenant_id and mem["scope"] == scope and mem["status"] == "active":
-                        seen.add(mid)
-                        related.append(mid)
-                        if len(related) >= limit:
-                            break
+                        shared_counts[mid] = shared_counts.get(mid, 0) + 1
+            ordered_shared = sorted(
+                shared_counts.items(),
+                key=lambda kv: (-kv[1], -float(self._memories[kv[0]].get("importance") or 0.0), kv[0]),
+            )
+            for mid, count in ordered_shared:
+                results.append({"memory_id": mid, "graph_score": float(count)})
+                if len(results) >= limit:
+                    break
 
-        return [{"memory_id": mid} for mid in related]
+        return results
 
     def delete_memory(self, memory_id: str, *, tenant_id: str | None = None) -> None:
         """Remove a memory node and all incident edges."""

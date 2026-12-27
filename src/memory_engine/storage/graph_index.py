@@ -217,6 +217,7 @@ class GraphIndex:
                    m.memory_type AS memory_type,
                    m.scope AS scope,
                    m.version AS version
+            ORDER BY m.importance DESC, m.memory_id ASC
             LIMIT $limit
             """,
             {
@@ -233,6 +234,7 @@ class GraphIndex:
                 "memory_type": row[2],
                 "scope": row[3],
                 "version": row[4],
+                "graph_score": 1.0,
             }
             for row in result.result_set
         ]
@@ -265,13 +267,22 @@ class GraphIndex:
               {tenant_clause}AND seed.scope = $scope AND seed.status = 'active'
               AND m.scope = $scope AND m.status = 'active'
               AND m.memory_id <> seed.memory_id
-            RETURN DISTINCT m.memory_id AS memory_id
+            RETURN m.memory_id AS memory_id,
+                   MAX(r.confidence) AS max_conf
+            ORDER BY max_conf DESC, m.importance DESC, m.memory_id ASC
             LIMIT $limit
             """,
             params_rel,
         )
-        related_ids = {row[0] for row in result.result_set}
-        remaining = max(0, limit - len(related_ids))
+        results: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for row in result.result_set:
+            mid = row[0]
+            if mid not in seen:
+                seen.add(mid)
+                conf = float(row[1]) if len(row) > 1 and row[1] is not None else 0.0
+                results.append({"memory_id": mid, "graph_score": round(1000.0 + conf, 6)})
+        remaining = max(0, limit - len(results))
         if remaining:
             params_shared: dict[str, Any] = {"memory_ids": memory_ids, "scope": scope, "limit": remaining}
             if tenant_id is not None:
@@ -283,13 +294,20 @@ class GraphIndex:
                   {tenant_clause}AND seed.scope = $scope AND seed.status = 'active'
                   AND m.scope = $scope AND m.status = 'active'
                   AND m.memory_id <> seed.memory_id
-                RETURN DISTINCT m.memory_id AS memory_id
+                RETURN m.memory_id AS memory_id,
+                       COUNT(DISTINCT e) AS shared_count
+                ORDER BY shared_count DESC, m.importance DESC, m.memory_id ASC
                 LIMIT $limit
                 """,
                 params_shared,
             )
-            related_ids.update(row[0] for row in shared.result_set)
-        return [{"memory_id": memory_id} for memory_id in sorted(related_ids)[:limit]]
+            for row in shared.result_set:
+                mid = row[0]
+                if mid not in seen:
+                    seen.add(mid)
+                    sc = float(row[1]) if len(row) > 1 and row[1] is not None else 1.0
+                    results.append({"memory_id": mid, "graph_score": sc})
+        return results[:limit]
 
     def delete_memory(self, memory_id: str, *, tenant_id: str | None = None) -> None:
         """Remove a memory node and its incident edges from FalkorDB."""

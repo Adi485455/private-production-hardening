@@ -206,18 +206,19 @@ class RetrievalEngine:
                 degraded_reasons.append("timeout:graph")
             else:
                 def _run_graph() -> dict[str, int]:
-                    ranks: dict[str, int] = {}
+                    scores: dict[str, float] = {}
                     seed_ids = list(vector_ranks.keys())[:10]
-                    rank_counter = 1
                     if seed_ids:
                         exp_kwargs: dict[str, Any] = {"scope": scope, "limit": candidate_limit}
                         if "tenant_id" in inspect.signature(self.graph_index.expand_from_memories).parameters:
                             exp_kwargs["tenant_id"] = tenant_id
-                        for row in self.graph_index.expand_from_memories(seed_ids, **exp_kwargs):
+                        for idx, row in enumerate(self.graph_index.expand_from_memories(seed_ids, **exp_kwargs)):
                             mid = str(row.get("memory_id") or "")
-                            if mid and mid not in ranks:
-                                ranks[mid] = rank_counter
-                                rank_counter += 1
+                            if not mid:
+                                continue
+                            sc = float(row["graph_score"]) if "graph_score" in row else float(candidate_limit - idx)
+                            if mid not in scores or sc > scores[mid]:
+                                scores[mid] = sc
                     if hasattr(self.graph_index, "search_related_memories"):
                         query_entities = self.entity_extractor.extract(query, scope=scope, tenant_id=tenant_id)
                         rel_params = inspect.signature(self.graph_index.search_related_memories).parameters
@@ -225,11 +226,24 @@ class RetrievalEngine:
                             rel_kwargs: dict[str, Any] = {"scope": scope, "limit": limit}
                             if "tenant_id" in rel_params:
                                 rel_kwargs["tenant_id"] = tenant_id
-                            for row in self.graph_index.search_related_memories(str(ent.entity_id), **rel_kwargs):
+                            for idx, row in enumerate(self.graph_index.search_related_memories(str(ent.entity_id), **rel_kwargs)):
                                 mid = str(row.get("memory_id") or "")
-                                if mid and mid not in ranks:
-                                    ranks[mid] = rank_counter
-                                    rank_counter += 1
+                                if not mid:
+                                    continue
+                                sc = float(row["graph_score"]) if "graph_score" in row else float(limit - idx)
+                                if mid not in scores or sc > scores[mid]:
+                                    scores[mid] = sc
+                    # Competition ranking: equal graph evidence receives equal graph rank so
+                    # arbitrary set/UUID ties never push out stronger vector or text matches.
+                    ordered = sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))
+                    ranks: dict[str, int] = {}
+                    prev_score: float | None = None
+                    current_rank = 0
+                    for pos, (mid, sc) in enumerate(ordered, start=1):
+                        if prev_score is None or sc != prev_score:
+                            current_rank = pos
+                            prev_score = sc
+                        ranks[mid] = current_rank
                     return ranks
 
                 try:
