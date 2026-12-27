@@ -115,9 +115,14 @@ class RetrievalEngine:
         score_threshold: float | None = None,
         max_context_tokens: int = 3000,
         at_time: datetime | None = None,
+        as_of: datetime | None = None,
     ) -> RetrievalOutput:
         """Run hybrid vector + graph retrieval with deadlines, circuit breakers, and SQLite verification."""
-        now = at_time or datetime.now(timezone.utc)
+        now = as_of or at_time or datetime.now(timezone.utc)
+        if as_of is not None and as_of.tzinfo is None:
+            as_of = as_of.replace(tzinfo=timezone.utc)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=timezone.utc)
         max_context_tokens = min(max_context_tokens, configured_max_context_tokens())
         t_total_start = time.perf_counter()
         deadline_at = time.monotonic() + configured_retrieval_deadline_seconds()
@@ -259,6 +264,10 @@ class RetrievalEngine:
             for mem in self._list_tenant_memories(tenant_id):
                 if mem.scope != scope or mem.status != MemoryStatus.ACTIVE:
                     continue
+                if as_of is not None:
+                    created = mem.created_at if mem.created_at.tzinfo else mem.created_at.replace(tzinfo=timezone.utc)
+                    if created > as_of:
+                        continue
                 m_tokens = set(mem.content.casefold().split())
                 overlap = len(q_tokens & m_tokens)
                 if overlap > 0:
@@ -292,6 +301,10 @@ class RetrievalEngine:
 
             if memory.tenant_id != tenant_id or memory.status != MemoryStatus.ACTIVE or memory.scope != scope:
                 continue
+            if as_of is not None:
+                created = memory.created_at if memory.created_at.tzinfo else memory.created_at.replace(tzinfo=timezone.utc)
+                if created > as_of:
+                    continue
             if memory.valid_until is not None and memory.valid_until < now:
                 continue
 

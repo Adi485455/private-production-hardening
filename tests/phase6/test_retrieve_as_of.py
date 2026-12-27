@@ -1,0 +1,69 @@
+"""Tests for historical as_of retrieval, tenant isolation, and erasure safety."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from memory_engine.kernel.ids import MemoryId
+from memory_engine.kernel.models import Memory, MemoryType
+from memory_engine.retrieval.engine import RetrievalEngine, reset_retrieval_breakers
+from memory_engine.storage.evidence_registry import EvidenceRegistry
+from memory_engine.storage.in_memory_graph import EmbeddedGraphIndex
+from memory_engine.storage.object_store import ObjectStore
+from memory_engine.storage.persistent_memory_service import PersistentMemoryService
+from memory_engine.storage.sqlite_memory_repository import SQLiteMemoryRepository
+
+
+class _StaticVec:
+    def __init__(self, ids: list[str]) -> None:
+        self._ids = ids
+
+    def search(self, query: str, *, scope: str, limit: int, score_threshold=None, tenant_id: str = "default"):
+        return [{"memory_id": mid, "score": 0.9} for mid in self._ids]
+
+
+def test_as_of_filters_future_memories_isolates_tenants_and_respects_erasure(tmp_path: Path) -> None:
+    reset_retrieval_breakers()
+    repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
+    ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+    svc = PersistentMemoryService(repo)
+    t0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    t1 = t0 + timedelta(days=1)
+    t2 = t0 + timedelta(days=2)
+
+    def _add(tenant: str, text: str, created_at: datetime) -> Memory:
+        ev = ev_reg.prepare(text.encode(), source="test", tenant_id=tenant)
+        return svc.create(
+            Memory(
+                memory_id=MemoryId.new(),
+                content=text,
+                memory_type=MemoryType.SEMANTIC,
+                evidence_ids=(ev.evidence_id,),
+                scope="user",
+                tenant_id=tenant,
+                created_at=created_at,
+                updated_at=created_at,
+                learned_at=created_at,
+            ),
+            evidence=ev,
+        )
+
+    m_old = _add("t1", "old fact", t0)
+    m_erased = _add("t1", "erased fact", t0)
+    m_new = _add("t1", "new fact", t2)
+    m_other = _add("t2", "other tenant fact", t0)
+
+    # Erase m_erased AFTER t1; querying as_of=t1 must still NEVER return it
+    svc.erase_memory(m_erased.memory_id, tenant_id="t1")
+
+    vec = _StaticVec([str(m_old.memory_id), str(m_erased.memory_id), str(m_new.memory_id), str(m_other.memory_id)])
+    eng = RetrievalEngine(memory_service=svc, evidence_registry=ev_reg, vector_index=vec, graph_index=EmbeddedGraphIndex())
+
+    res_t1 = eng.retrieve("fact", scope="user", tenant_id="t1", limit=10, as_of=t1)
+    ids_t1 = {str(item.memory.memory_id) for item in res_t1.items}
+    assert ids_t1 == {str(m_old.memory_id)}
+
+    # Without as_of, both active t1 memories appear (still no erased or t2)
+    res_now = eng.retrieve("fact", scope="user", tenant_id="t1", limit=10)
+    assert {str(item.memory.memory_id) for item in res_now.items} == {str(m_old.memory_id), str(m_new.memory_id)}
