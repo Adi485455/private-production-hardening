@@ -66,6 +66,9 @@ def test_sum_active_content_length_matches_python_and_isolates_tenants(tmp_path:
 
 
 def test_retrieve_does_not_call_list_memories_on_hybrid_path(tmp_path: Path, monkeypatch) -> None:
+    from memory_engine.retrieval.engine import reset_retrieval_breakers
+
+    reset_retrieval_breakers()
     repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
     ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
     svc = PersistentMemoryService(repo)
