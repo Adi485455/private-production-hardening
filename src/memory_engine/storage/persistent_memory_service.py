@@ -11,7 +11,7 @@ from memory_engine.kernel.events import (
 )
 from memory_engine.kernel.ids import EventId, MemoryId
 from memory_engine.kernel.manager import MemoryManager
-from memory_engine.kernel.models import Evidence, Memory
+from memory_engine.kernel.models import Evidence, Memory, MemoryStatus
 from memory_engine.storage.canonical_repository import (
     CanonicalMemoryRepository,
     MemoryVersionConflictError,

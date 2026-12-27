@@ -80,7 +80,7 @@ class GraphIndex:
                 """,
                 {
                     "entity_id": str(entity_id),
-                    "memory_id": str(memory_id) if False else str(memory.memory_id),
+                    "memory_id": str(memory.memory_id),
                     "tenant_id": memory.tenant_id,
                 },
             )
