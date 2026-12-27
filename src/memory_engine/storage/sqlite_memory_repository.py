@@ -773,6 +773,19 @@ class SQLiteMemoryRepository:
             for row in rows
         )
 
+    def sum_active_content_length(self, *, tenant_id: str, scope: str) -> int:
+        """Return total character length of ACTIVE memory content for (tenant_id, scope)."""
+        with self._lock, self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT COALESCE(SUM(LENGTH(json_extract(record_json, '$.content'))), 0)
+                FROM memories
+                WHERE tenant_id = ? AND scope = ? AND status = 'active'
+                """,
+                (tenant_id, scope),
+            ).fetchone()
+        return int(row[0]) if row and row[0] is not None else 0
+
     def list_events(self) -> tuple[MemoryDomainEvent, ...]:
         """Return all events in insertion order."""
         with self._lock, self._connect() as connection:

@@ -215,6 +215,18 @@ class PersistentMemoryService:
                 items = items[: max(1, int(limit))]
             return tuple(items)
 
+    def sum_active_content_length(self, *, tenant_id: str, scope: str) -> int:
+        """Return total character length of ACTIVE memory content for (tenant_id, scope)."""
+        with self._lock:
+            agg_fn = getattr(self.repository, "sum_active_content_length", None)
+            if self._sqlite_mode and agg_fn is not None:
+                return int(agg_fn(tenant_id=tenant_id, scope=scope))
+            return sum(
+                len(m.content)
+                for m in self.list_memories(tenant_id=tenant_id)
+                if m.scope == scope and m.status == MemoryStatus.ACTIVE
+            )
+
     def record_dream_relationship(
         self,
         first_memory_id: str,

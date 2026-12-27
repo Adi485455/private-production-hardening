@@ -379,11 +379,15 @@ class RetrievalEngine:
             remaining -= len(separator) + len(block)
 
         context = "".join(blocks)
-        all_scope_chars = sum(
-            len(m.content)
-            for m in self._list_tenant_memories(tenant_id)
-            if m.scope == scope and m.status == MemoryStatus.ACTIVE
-        )
+        agg_fn = getattr(self.memory_service, "sum_active_content_length", None)
+        if agg_fn is not None:
+            all_scope_chars = int(agg_fn(tenant_id=tenant_id, scope=scope))
+        else:
+            all_scope_chars = sum(
+                len(m.content)
+                for m in self._list_tenant_memories(tenant_id)
+                if m.scope == scope and m.status == MemoryStatus.ACTIVE
+            )
         raw_tokens = max(1, all_scope_chars // 4)
         ctx_tokens = max(0, len(context) // 4)
         timings_ms["ranking_ms"] = round((time.perf_counter() - t_rank) * 1000.0, 3)
