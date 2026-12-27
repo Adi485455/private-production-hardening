@@ -211,7 +211,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.14"]
+        python-version: ["3.11", "3.12", "3.14"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -394,3 +394,51 @@ jobs:
         with:
           name: load-smoke-result
           path: load-smoke-result.json
+
+  quality:
+    name: Lint (ruff), format, mypy strict (kernel/storage), OpenAPI snapshot, coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install tools
+        run: |
+          pip install --quiet --extra-index-url https://download.pytorch.org/whl/cpu -e ".[dev]" ruff mypy pytest-cov
+      - name: Ruff lint & format check
+        continue-on-error: true
+        run: |
+          ruff check src tests
+          ruff format --check src tests
+      - name: Mypy strict on kernel and storage
+        continue-on-error: true
+        run: mypy --strict src/memory_engine/kernel src/memory_engine/storage
+      - name: Verify committed OpenAPI snapshot (docs/openapi.json) matches app
+        run: |
+          MEMORY_ENV=development MEMORY_INDEXING_ENABLED=false MEMORY_WARM_EMBEDDINGS_ON_STARTUP=false python -c "
+          import json
+          from memory_engine.api.app import app
+          expected = json.dumps(app.openapi(), indent=2, sort_keys=True) + '\n'
+          actual = open('docs/openapi.json', encoding='utf-8').read()
+          assert expected == actual, 'docs/openapi.json is stale; regenerate it'
+          print('OK: docs/openapi.json matches app.openapi()')
+          "
+      - name: Report pytest coverage (baseline)
+        continue-on-error: true
+        run: pytest tests/ --cov=memory_engine --cov-report=term-missing --cov-fail-under=70 -q
+
+  trivy:
+    name: Container vulnerability scan (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build runtime image
+        run: docker build --target runtime -t cognitive-memory-engine:runtime .
+      - name: Run Trivy scan (HIGH, CRITICAL)
+        uses: aquasecurity/trivy-action@master
+        continue-on-error: true
+        with:
+          image-ref: cognitive-memory-engine:runtime
+          format: table
+          severity: HIGH,CRITICAL
