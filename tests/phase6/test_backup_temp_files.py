@@ -42,10 +42,14 @@ def test_backup_skips_object_store_temp_files(tmp_path: Path) -> None:
 
     manifest = create_online_backup(data_dir, backup_dir)
     assert manifest["object_count"] == 1
-    assert not any(p.name.startswith(".object-") for p in (backup_dir / "objects").rglob("*"))
+    assert not any(
+        p.name.startswith(".object-") for p in (backup_dir / "objects").rglob("*")
+    )
 
 
-def test_backup_fails_loudly_if_referenced_object_vanishes_mid_copy(tmp_path: Path, monkeypatch) -> None:
+def test_backup_fails_loudly_if_referenced_object_vanishes_mid_copy(
+    tmp_path: Path, monkeypatch
+) -> None:
     data_dir = tmp_path / "live"
     backup_dir = tmp_path / "backup"
     repo = SQLiteMemoryRepository(data_dir / "memories.sqlite3")

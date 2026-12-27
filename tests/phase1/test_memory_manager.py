@@ -54,9 +54,7 @@ def test_update_increments_version_and_preserves_evidence():
 
     assert updated.version == 2
     assert updated.evidence_ids == original.evidence_ids
-    assert updated.content == (
-        "The Memory Manager controls canonical state."
-    )
+    assert updated.content == ("The Memory Manager controls canonical state.")
 
 
 def test_stale_update_is_rejected():
@@ -88,10 +86,7 @@ def test_archive_preserves_record_and_emits_event():
 
     assert archived.status == MemoryStatus.ARCHIVED
     assert manager.get(memory.memory_id) == archived
-    assert (
-        manager.list_events()[-1].event_type
-        == MemoryEventType.MEMORY_ARCHIVED
-    )
+    assert manager.list_events()[-1].event_type == MemoryEventType.MEMORY_ARCHIVED
 
 
 def test_unknown_memory_raises_error():

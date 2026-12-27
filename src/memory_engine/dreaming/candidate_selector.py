@@ -32,10 +32,7 @@ class DreamCandidateSelector:
             memory
             for memory in memories
             if memory.status == MemoryStatus.ACTIVE
-            and (
-                not target_ids
-                or str(memory.memory_id) in target_ids
-            )
+            and (not target_ids or str(memory.memory_id) in target_ids)
         ]
 
         # Stable ordering makes runs reproducible.

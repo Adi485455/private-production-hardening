@@ -28,7 +28,9 @@ def test_http_exceptions_pass_through_and_prod_studio_ui_works(tmp_path, monkeyp
     root = tmp_path / "prod_ui"
     repo = SQLiteMemoryRepository(root / "memories.sqlite3")
     service = PersistentMemoryService(repo)
-    ev = EvidenceRegistry(root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo
+    )
     app.dependency_overrides[get_memory_service] = lambda: service
     app.dependency_overrides[get_evidence_registry] = lambda: ev
 
@@ -57,14 +59,20 @@ def test_http_exceptions_pass_through_and_prod_studio_ui_works(tmp_path, monkeyp
 
 def test_redacting_filter_scrubs_tracebacks_and_query_strings(caplog):
     assert "secret123" not in redact_secrets("GET /cb?api_key=secret123&token=tok999")
-    assert "api_key=[REDACTED]" in redact_secrets("GET /cb?api_key=secret123&token=tok999")
-    assert "token=[REDACTED]" in redact_secrets("GET /cb?api_key=secret123&token=tok999")
+    assert "api_key=[REDACTED]" in redact_secrets(
+        "GET /cb?api_key=secret123&token=tok999"
+    )
+    assert "token=[REDACTED]" in redact_secrets(
+        "GET /cb?api_key=secret123&token=tok999"
+    )
 
     lgr = logging.getLogger("test.tb_redact")
     lgr.addFilter(RedactingFilter())
     with caplog.at_level(logging.ERROR, logger="test.tb_redact"):
         try:
-            raise RuntimeError("Upstream failed at https://api.example.com?api_key=leakMe999 with cme_abc_def")
+            raise RuntimeError(
+                "Upstream failed at https://api.example.com?api_key=leakMe999 with cme_abc_def"
+            )
         except RuntimeError:
             lgr.exception("Request error")
 

@@ -159,10 +159,12 @@ class GraphIndex:
             raise ValueError("confidence must be between 0 and 1")
 
         endpoints = sorted((first_memory_id, second_memory_id))
-        relationship_id = relationship_id or str(uuid5(
-            NAMESPACE_URL,
-            f"cognitive-memory:{endpoints[0]}:{endpoints[1]}:{relation}",
-        ))
+        relationship_id = relationship_id or str(
+            uuid5(
+                NAMESPACE_URL,
+                f"cognitive-memory:{endpoints[0]}:{endpoints[1]}:{relation}",
+            )
+        )
         result = self.graph.query(
             """
             MATCH (a:Memory {memory_id: $first_id})
@@ -190,9 +192,7 @@ class GraphIndex:
             },
         )
         if not result.result_set:
-            raise RuntimeError(
-                "Dream relationship endpoints are missing from FalkorDB"
-            )
+            raise RuntimeError("Dream relationship endpoints are missing from FalkorDB")
 
     def search_related_memories(
         self,
@@ -205,7 +205,9 @@ class GraphIndex:
         """Retrieve active memories linked to a specified entity."""
         if limit < 1:
             raise ValueError("limit must be at least 1")
-        if not _SAFE_SCOPE_RE.match(scope) or (tenant_id is not None and not _SAFE_SCOPE_RE.match(tenant_id)):
+        if not _SAFE_SCOPE_RE.match(scope) or (
+            tenant_id is not None and not _SAFE_SCOPE_RE.match(tenant_id)
+        ):
             raise ValueError("Invalid scope or tenant_id")
 
         result = self.graph.query(
@@ -250,13 +252,23 @@ class GraphIndex:
         """Expand semantic seed memories through shared graph entities."""
         if limit < 1:
             raise ValueError("limit must be at least 1")
-        if not _SAFE_SCOPE_RE.match(scope) or (tenant_id is not None and not _SAFE_SCOPE_RE.match(tenant_id)):
+        if not _SAFE_SCOPE_RE.match(scope) or (
+            tenant_id is not None and not _SAFE_SCOPE_RE.match(tenant_id)
+        ):
             raise ValueError("Invalid scope or tenant_id")
         if not memory_ids:
             return []
 
-        tenant_clause = "AND seed.tenant_id = $tenant_id AND m.tenant_id = $tenant_id " if tenant_id is not None else ""
-        params_rel: dict[str, Any] = {"memory_ids": memory_ids, "scope": scope, "limit": limit}
+        tenant_clause = (
+            "AND seed.tenant_id = $tenant_id AND m.tenant_id = $tenant_id "
+            if tenant_id is not None
+            else ""
+        )
+        params_rel: dict[str, Any] = {
+            "memory_ids": memory_ids,
+            "scope": scope,
+            "limit": limit,
+        }
         if tenant_id is not None:
             params_rel["tenant_id"] = tenant_id
 
@@ -281,10 +293,16 @@ class GraphIndex:
             if mid not in seen:
                 seen.add(mid)
                 conf = float(row[1]) if len(row) > 1 and row[1] is not None else 0.0
-                results.append({"memory_id": mid, "graph_score": round(1000.0 + conf, 6)})
+                results.append(
+                    {"memory_id": mid, "graph_score": round(1000.0 + conf, 6)}
+                )
         remaining = max(0, limit - len(results))
         if remaining:
-            params_shared: dict[str, Any] = {"memory_ids": memory_ids, "scope": scope, "limit": remaining}
+            params_shared: dict[str, Any] = {
+                "memory_ids": memory_ids,
+                "scope": scope,
+                "limit": remaining,
+            }
             if tenant_id is not None:
                 params_shared["tenant_id"] = tenant_id
             shared = self.graph.query(

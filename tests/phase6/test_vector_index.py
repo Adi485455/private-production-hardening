@@ -127,10 +127,7 @@ def test_search_can_include_inactive_memories(vector_index):
         include_inactive=True,
     )
 
-    assert any(
-        item["memory_id"] == str(archived.memory_id)
-        for item in results
-    )
+    assert any(item["memory_id"] == str(archived.memory_id) for item in results)
 
 
 def test_delete_removes_memory_from_search(vector_index):
@@ -141,10 +138,7 @@ def test_delete_removes_memory_from_search(vector_index):
 
     results = vector_index.search("Python development")
 
-    assert all(
-        item["memory_id"] != str(memory.memory_id)
-        for item in results
-    )
+    assert all(item["memory_id"] != str(memory.memory_id) for item in results)
 
 
 @pytest.mark.parametrize(

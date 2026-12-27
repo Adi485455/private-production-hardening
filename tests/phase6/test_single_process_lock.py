@@ -39,17 +39,27 @@ def test_entrypoint_exits_nonzero_on_web_concurrency_2(tmp_path: Path) -> None:
     env["MEMORY_WARM_EMBEDDINGS_ON_STARTUP"] = "false"
 
     proc = subprocess.run(
-        [sys.executable, "-m", "memory_engine.api.entrypoint", "--port", str(free_port())],
+        [
+            sys.executable,
+            "-m",
+            "memory_engine.api.entrypoint",
+            "--port",
+            str(free_port()),
+        ],
         env=env,
         capture_output=True,
         text=True,
         timeout=30,
     )
-    assert proc.returncode != 0, f"Expected non-zero exit, got 0.\nSTDOUT: {proc.stdout}\nSTDERR: {proc.stderr}"
+    assert proc.returncode != 0, (
+        f"Expected non-zero exit, got 0.\nSTDOUT: {proc.stdout}\nSTDERR: {proc.stderr}"
+    )
     assert "single API process" in proc.stderr
 
 
-def test_two_uvicorn_subprocesses_against_same_data_dir_second_fails(tmp_path: Path) -> None:
+def test_two_uvicorn_subprocesses_against_same_data_dir_second_fails(
+    tmp_path: Path,
+) -> None:
     data_dir = tmp_path / "shared_data"
     port1 = free_port()
     port2 = free_port()
@@ -59,7 +69,16 @@ def test_two_uvicorn_subprocesses_against_same_data_dir_second_fails(tmp_path: P
     env["MEMORY_WARM_EMBEDDINGS_ON_STARTUP"] = "false"
 
     p1 = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "memory_engine.api.app:app", "--host", "127.0.0.1", "--port", str(port1)],
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "memory_engine.api.app:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port1),
+        ],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -68,13 +87,24 @@ def test_two_uvicorn_subprocesses_against_same_data_dir_second_fails(tmp_path: P
     try:
         wait_for_server_health(port1, p1)
         p2 = subprocess.run(
-            [sys.executable, "-m", "uvicorn", "memory_engine.api.app:app", "--host", "127.0.0.1", "--port", str(port2)],
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "memory_engine.api.app:app",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port2),
+            ],
             env=env,
             capture_output=True,
             text=True,
             timeout=60,
         )
-        assert p2.returncode != 0, f"Second uvicorn should fail!\nSTDOUT: {p2.stdout}\nSTDERR: {p2.stderr}"
+        assert p2.returncode != 0, (
+            f"Second uvicorn should fail!\nSTDOUT: {p2.stdout}\nSTDERR: {p2.stderr}"
+        )
         assert ".api.lock" in (p2.stdout + p2.stderr)
     finally:
         stop_server(p1)

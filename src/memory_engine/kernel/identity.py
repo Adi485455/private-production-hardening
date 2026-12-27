@@ -24,8 +24,7 @@ def require_id_type(value: object, expected_type: type[TStableId]) -> TStableId:
     """Validate that a value has the expected domain ID type."""
     if not isinstance(value, expected_type):
         raise TypeError(
-            f"Expected {expected_type.__name__}, "
-            f"received {type(value).__name__}"
+            f"Expected {expected_type.__name__}, received {type(value).__name__}"
         )
 
     return value

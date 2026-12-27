@@ -85,21 +85,15 @@ class SQLiteMemoryRepository:
         data = {
             "content": memory.content,
             "memory_type": memory.memory_type.value,
-            "evidence_ids": [
-                str(item) for item in memory.evidence_ids
-            ],
+            "evidence_ids": [str(item) for item in memory.evidence_ids],
             "created_at": memory.created_at.isoformat(),
             "updated_at": memory.updated_at.isoformat(),
             "learned_at": memory.learned_at.isoformat(),
             "valid_from": (
-                memory.valid_from.isoformat()
-                if memory.valid_from
-                else None
+                memory.valid_from.isoformat() if memory.valid_from else None
             ),
             "valid_until": (
-                memory.valid_until.isoformat()
-                if memory.valid_until
-                else None
+                memory.valid_until.isoformat() if memory.valid_until else None
             ),
             "status": memory.status.value,
             "version": memory.version,
@@ -107,12 +101,8 @@ class SQLiteMemoryRepository:
             "confidence": memory.confidence,
             "scope": memory.scope,
             "tenant_id": memory.tenant_id,
-            "entity_ids": [
-                str(item) for item in memory.entity_ids
-            ],
-            "supersedes": [
-                str(item) for item in memory.supersedes
-            ],
+            "entity_ids": [str(item) for item in memory.entity_ids],
+            "supersedes": [str(item) for item in memory.supersedes],
             "metadata": memory.metadata,
         }
 
@@ -135,18 +125,11 @@ class SQLiteMemoryRepository:
                 content=data["content"],
                 memory_type=MemoryType(data["memory_type"]),
                 evidence_ids=tuple(
-                    EvidenceId(value=value)
-                    for value in data["evidence_ids"]
+                    EvidenceId(value=value) for value in data["evidence_ids"]
                 ),
-                created_at=datetime.fromisoformat(
-                    data["created_at"]
-                ),
-                updated_at=datetime.fromisoformat(
-                    data["updated_at"]
-                ),
-                learned_at=datetime.fromisoformat(
-                    data["learned_at"]
-                ),
+                created_at=datetime.fromisoformat(data["created_at"]),
+                updated_at=datetime.fromisoformat(data["updated_at"]),
+                learned_at=datetime.fromisoformat(data["learned_at"]),
                 valid_from=(
                     datetime.fromisoformat(data["valid_from"])
                     if data.get("valid_from")
@@ -164,12 +147,10 @@ class SQLiteMemoryRepository:
                 scope=data["scope"],
                 tenant_id=data.get("tenant_id", "default"),
                 entity_ids=tuple(
-                    EntityId(value=value)
-                    for value in data.get("entity_ids", [])
+                    EntityId(value=value) for value in data.get("entity_ids", [])
                 ),
                 supersedes=tuple(
-                    MemoryId(value=value)
-                    for value in data.get("supersedes", [])
+                    MemoryId(value=value) for value in data.get("supersedes", [])
                 ),
                 metadata=data.get("metadata", {}),
             )
@@ -179,9 +160,7 @@ class SQLiteMemoryRepository:
             ValueError,
             json.JSONDecodeError,
         ) as exc:
-            raise RuntimeError(
-                f"Invalid SQLite memory record: {memory_id}"
-            ) from exc
+            raise RuntimeError(f"Invalid SQLite memory record: {memory_id}") from exc
 
     @staticmethod
     def _serialize_event(event: MemoryDomainEvent) -> str:
@@ -213,9 +192,7 @@ class SQLiteMemoryRepository:
                 event_type=MemoryEventType(data["event_type"]),
                 memory_id=MemoryId(value=data["memory_id"]),
                 memory_version=int(data["memory_version"]),
-                occurred_at=datetime.fromisoformat(
-                    data["occurred_at"]
-                ),
+                occurred_at=datetime.fromisoformat(data["occurred_at"]),
                 operation_id=data.get("operation_id"),
                 metadata=data.get("metadata", {}),
             )
@@ -225,9 +202,7 @@ class SQLiteMemoryRepository:
             ValueError,
             json.JSONDecodeError,
         ) as exc:
-            raise RuntimeError(
-                "Invalid SQLite domain event record"
-            ) from exc
+            raise RuntimeError("Invalid SQLite domain event record") from exc
 
     @staticmethod
     def _validate_event(
@@ -235,14 +210,10 @@ class SQLiteMemoryRepository:
         event: MemoryDomainEvent,
     ) -> None:
         if event.memory_id != memory.memory_id:
-            raise ValueError(
-                "Event memory ID must match the memory"
-            )
+            raise ValueError("Event memory ID must match the memory")
 
         if event.memory_version != memory.version:
-            raise ValueError(
-                "Event version must match the memory"
-            )
+            raise ValueError("Event version must match the memory")
 
     def create(
         self,
@@ -255,9 +226,7 @@ class SQLiteMemoryRepository:
         self._validate_event(memory, event)
 
         if event.event_type != MemoryEventType.MEMORY_CREATED:
-            raise ValueError(
-                "A new memory requires a MEMORY_CREATED event"
-            )
+            raise ValueError("A new memory requires a MEMORY_CREATED event")
 
         with self._lock, self._connect() as connection:
             try:
@@ -270,7 +239,9 @@ class SQLiteMemoryRepository:
                         (memory.tenant_id,),
                     ).fetchone()[0]
                     if int(cur_count) >= max_memories:
-                        raise TenantQuotaExceededError("Tenant memory storage quota exceeded")
+                        raise TenantQuotaExceededError(
+                            "Tenant memory storage quota exceeded"
+                        )
 
                 if evidence is not None:
                     self._insert_evidence(connection, evidence)
@@ -299,10 +270,16 @@ class SQLiteMemoryRepository:
 
             except sqlite3.IntegrityError as exc:
                 connection.rollback()
-                if "normalized_hash" in str(exc) or "idx_memories_active_dedup" in str(exc):
+                if "normalized_hash" in str(exc) or "idx_memories_active_dedup" in str(
+                    exc
+                ):
                     existing = connection.execute(
                         "SELECT memory_id FROM memories WHERE tenant_id = ? AND scope = ? AND status = 'active' AND normalized_hash = ?",
-                        (memory.tenant_id, memory.scope, normalize_content_hash(memory.content)),
+                        (
+                            memory.tenant_id,
+                            memory.scope,
+                            normalize_content_hash(memory.content),
+                        ),
                     ).fetchone()
                     raise DuplicateMemoryError(
                         "An equivalent active memory already exists.",
@@ -386,7 +363,10 @@ class SQLiteMemoryRepository:
             raise ValueError("Replacement requires a MEMORY_CREATED event")
         if transition_event.event_type != MemoryEventType.MEMORY_SUPERSEDED:
             raise ValueError("Prior memory requires a superseded event")
-        if superseded.version != expected_version + 1 or superseded.status != MemoryStatus.SUPERSEDED:
+        if (
+            superseded.version != expected_version + 1
+            or superseded.status != MemoryStatus.SUPERSEDED
+        ):
             raise ValueError("Invalid superseded memory version or status")
 
         with self._lock, self._connect() as connection:
@@ -402,7 +382,9 @@ class SQLiteMemoryRepository:
                     raise MemoryVersionConflictError(
                         f"Expected version {expected_version}; found {row['version']}"
                     )
-                current = self._deserialize_memory(str(superseded.memory_id), row["record_json"])
+                current = self._deserialize_memory(
+                    str(superseded.memory_id), row["record_json"]
+                )
                 if superseded.created_at != current.created_at:
                     raise ValueError("created_at cannot change")
 
@@ -432,8 +414,12 @@ class SQLiteMemoryRepository:
                         str(superseded.memory_id),
                     ),
                 )
-                self._insert_event(connection, creation_event, tenant_id=memory.tenant_id)
-                self._insert_event(connection, transition_event, tenant_id=superseded.tenant_id)
+                self._insert_event(
+                    connection, creation_event, tenant_id=memory.tenant_id
+                )
+                self._insert_event(
+                    connection, transition_event, tenant_id=superseded.tenant_id
+                )
                 self._enqueue_index_sync(connection, memory)
                 self._enqueue_index_sync(connection, superseded)
                 connection.commit()
@@ -441,6 +427,7 @@ class SQLiteMemoryRepository:
                 connection.rollback()
                 raise
         return memory, superseded
+
     @staticmethod
     def _enqueue_index_sync(
         connection: sqlite3.Connection,
@@ -472,8 +459,6 @@ class SQLiteMemoryRepository:
             ),
         )
 
-
-
     def update(
         self,
         memory: Memory,
@@ -501,27 +486,20 @@ class SQLiteMemoryRepository:
                 ).fetchone()
 
                 if row is None:
-                    raise KeyError(
-                        f"Memory not found: {memory.memory_id}"
-                    )
+                    raise KeyError(f"Memory not found: {memory.memory_id}")
 
                 # Check the stored version first.
                 if row["version"] != expected_version:
                     raise MemoryVersionConflictError(
-                        f"Expected version {expected_version}; "
-                        f"found {row['version']}"
+                        f"Expected version {expected_version}; found {row['version']}"
                     )
 
                 # Only a valid, current update reaches this check.
                 if memory.version != expected_version + 1:
-                    raise ValueError(
-                        "Updated version must be expected_version + 1"
-                    )
+                    raise ValueError("Updated version must be expected_version + 1")
 
                 if event.event_type == MemoryEventType.MEMORY_CREATED:
-                    raise ValueError(
-                        "An update cannot use MEMORY_CREATED"
-                    )
+                    raise ValueError("An update cannot use MEMORY_CREATED")
 
                 connection.execute(
                     """
@@ -545,7 +523,9 @@ class SQLiteMemoryRepository:
 
             except sqlite3.IntegrityError as exc:
                 connection.rollback()
-                if "memories.scope, memories.normalized_hash" in str(exc) or "idx_memories_active_dedup" in str(exc):
+                if "memories.scope, memories.normalized_hash" in str(
+                    exc
+                ) or "idx_memories_active_dedup" in str(exc):
                     existing = connection.execute(
                         "SELECT memory_id FROM memories WHERE scope = ? AND status = 'active' AND normalized_hash = ?",
                         (memory.scope, normalize_content_hash(memory.content)),
@@ -560,8 +540,6 @@ class SQLiteMemoryRepository:
                 raise
 
         return memory
-
-
 
     def transition(
         self,
@@ -579,9 +557,7 @@ class SQLiteMemoryRepository:
         }
 
         if event.event_type not in allowed_events:
-            raise ValueError(
-                "Transition requires a superseded or archived event"
-            )
+            raise ValueError("Transition requires a superseded or archived event")
 
         with self._lock, self._connect() as connection:
             try:
@@ -597,20 +573,15 @@ class SQLiteMemoryRepository:
                 ).fetchone()
 
                 if row is None:
-                    raise KeyError(
-                        f"Memory not found: {memory.memory_id}"
-                    )
+                    raise KeyError(f"Memory not found: {memory.memory_id}")
 
                 if row["version"] != expected_version:
                     raise MemoryVersionConflictError(
-                        f"Expected version {expected_version}; "
-                        f"found {row['version']}"
+                        f"Expected version {expected_version}; found {row['version']}"
                     )
 
                 if memory.version != expected_version + 1:
-                    raise ValueError(
-                        "Updated version must be expected_version + 1"
-                    )
+                    raise ValueError("Updated version must be expected_version + 1")
 
                 current = self._deserialize_memory(
                     str(memory.memory_id),
@@ -621,18 +592,12 @@ class SQLiteMemoryRepository:
                     raise ValueError("created_at cannot change")
 
                 expected_status = {
-                    MemoryEventType.MEMORY_SUPERSEDED: (
-                        MemoryStatus.SUPERSEDED
-                    ),
-                    MemoryEventType.MEMORY_ARCHIVED: (
-                        MemoryStatus.ARCHIVED
-                    ),
+                    MemoryEventType.MEMORY_SUPERSEDED: (MemoryStatus.SUPERSEDED),
+                    MemoryEventType.MEMORY_ARCHIVED: (MemoryStatus.ARCHIVED),
                 }[event.event_type]
 
                 if memory.status != expected_status:
-                    raise ValueError(
-                        "Memory status does not match transition event"
-                    )
+                    raise ValueError("Memory status does not match transition event")
 
                 connection.execute(
                     """
@@ -656,7 +621,9 @@ class SQLiteMemoryRepository:
 
             except sqlite3.IntegrityError as exc:
                 connection.rollback()
-                if "memories.scope, memories.normalized_hash" in str(exc) or "idx_memories_active_dedup" in str(exc):
+                if "memories.scope, memories.normalized_hash" in str(
+                    exc
+                ) or "idx_memories_active_dedup" in str(exc):
                     existing = connection.execute(
                         "SELECT memory_id FROM memories WHERE scope = ? AND status = 'active' AND normalized_hash = ?",
                         (memory.scope, normalize_content_hash(memory.content)),
@@ -671,11 +638,6 @@ class SQLiteMemoryRepository:
                 raise
 
         return memory
-
-
-
-
-
 
     @staticmethod
     def _insert_event(
@@ -727,7 +689,9 @@ class SQLiteMemoryRepository:
         if self.database_path == ":memory:":
             with self._connect() as connection:
                 return self._get_on_conn(connection, memory_id, tenant_id=tenant_id)
-        return self._get_on_conn(self._read_connection(), memory_id, tenant_id=tenant_id)
+        return self._get_on_conn(
+            self._read_connection(), memory_id, tenant_id=tenant_id
+        )
 
     def get_many(
         self,
@@ -864,10 +828,7 @@ class SQLiteMemoryRepository:
                 """
             ).fetchall()
 
-        return tuple(
-            self._deserialize_event(row["record_json"])
-            for row in rows
-        )
+        return tuple(self._deserialize_event(row["record_json"]) for row in rows)
 
     def list_events_for_memory(
         self,
@@ -885,10 +846,7 @@ class SQLiteMemoryRepository:
                 (str(memory_id),),
             ).fetchall()
 
-        return tuple(
-            self._deserialize_event(row["record_json"])
-            for row in rows
-        )
+        return tuple(self._deserialize_event(row["record_json"]) for row in rows)
 
     def upsert_dream_relationship(
         self,
@@ -910,10 +868,12 @@ class SQLiteMemoryRepository:
         if not relation or not relation.replace("_", "").isalnum():
             raise ValueError("Invalid relationship type")
         first_id, second_id = sorted((first_memory_id, second_memory_id))
-        relationship_id = str(uuid5(
-            NAMESPACE_URL,
-            f"cognitive-memory:{first_id}:{second_id}:{relation}",
-        ))
+        relationship_id = str(
+            uuid5(
+                NAMESPACE_URL,
+                f"cognitive-memory:{first_id}:{second_id}:{relation}",
+            )
+        )
         now = datetime.now().astimezone().isoformat()
 
         with self._lock, self._connect() as connection:
@@ -930,15 +890,20 @@ class SQLiteMemoryRepository:
                 for row in rows
             }
             first, second = memories[first_id], memories[second_id]
-            if first.status != MemoryStatus.ACTIVE or second.status != MemoryStatus.ACTIVE:
+            if (
+                first.status != MemoryStatus.ACTIVE
+                or second.status != MemoryStatus.ACTIVE
+            ):
                 raise ValueError("Dream relationships require active memories")
             if first.scope != second.scope:
                 raise ValueError("Dream relationships cannot cross scopes")
-            evidence_ids = sorted({
-                str(evidence_id)
-                for memory in (first, second)
-                for evidence_id in memory.evidence_ids
-            })
+            evidence_ids = sorted(
+                {
+                    str(evidence_id)
+                    for memory in (first, second)
+                    for evidence_id in memory.evidence_ids
+                }
+            )
             connection.execute(
                 """
                 INSERT INTO dream_relationships (
@@ -953,8 +918,17 @@ class SQLiteMemoryRepository:
                     evidence_ids_json = excluded.evidence_ids_json,
                     updated_at = excluded.updated_at
                 """,
-                (relationship_id, first_id, second_id, relation, confidence,
-                 reason, json.dumps(evidence_ids), now, now),
+                (
+                    relationship_id,
+                    first_id,
+                    second_id,
+                    relation,
+                    confidence,
+                    reason,
+                    json.dumps(evidence_ids),
+                    now,
+                    now,
+                ),
             )
             connection.commit()
 
@@ -975,16 +949,19 @@ class SQLiteMemoryRepository:
             rows = connection.execute(
                 "SELECT * FROM dream_relationships ORDER BY relationship_id"
             ).fetchall()
-        return tuple({
-            "relationship_id": row["relationship_id"],
-            "source_memory_id": row["source_memory_id"],
-            "target_memory_id": row["target_memory_id"],
-            "relation_type": row["relation_type"],
-            "confidence": row["confidence"],
-            "status": row["status"],
-            "reason": row["reason"],
-            "evidence_ids": json.loads(row["evidence_ids_json"]),
-        } for row in rows)
+        return tuple(
+            {
+                "relationship_id": row["relationship_id"],
+                "source_memory_id": row["source_memory_id"],
+                "target_memory_id": row["target_memory_id"],
+                "relation_type": row["relation_type"],
+                "confidence": row["confidence"],
+                "status": row["status"],
+                "reason": row["reason"],
+                "evidence_ids": json.loads(row["evidence_ids_json"]),
+            }
+            for row in rows
+        )
 
     def list_pending_index_sync_jobs(self) -> tuple[dict, ...]:
         """Return every outstanding pending index synchronization job."""
@@ -1196,7 +1173,11 @@ class SQLiteMemoryRepository:
 
         from memory_engine.storage.migrations import _extract_tenant_from_principal
 
-        resolved_tenant = tenant_id if tenant_id is not None else _extract_tenant_from_principal(principal_id)
+        resolved_tenant = (
+            tenant_id
+            if tenant_id is not None
+            else _extract_tenant_from_principal(principal_id)
+        )
         now = datetime.now(UTC)
         now_iso = now.isoformat()
         expires_iso = (now + timedelta(seconds=ttl_seconds)).isoformat()
@@ -1321,7 +1302,9 @@ class SQLiteMemoryRepository:
             ).fetchone()
         return int(row[0]) if row else 0
 
-    def check_and_increment_daily_quota(self, tenant_id: str, *, max_per_day: int) -> bool:
+    def check_and_increment_daily_quota(
+        self, tenant_id: str, *, max_per_day: int
+    ) -> bool:
         """Increment daily request count for tenant_id if under max_per_day."""
         if max_per_day <= 0:
             return True
@@ -1398,7 +1381,11 @@ class SQLiteMemoryRepository:
                     (memory_id, memory_id),
                 ).fetchall()
                 for rr in rel_rows:
-                    other = rr["target_memory_id"] if rr["source_memory_id"] == memory_id else rr["source_memory_id"]
+                    other = (
+                        rr["target_memory_id"]
+                        if rr["source_memory_id"] == memory_id
+                        else rr["source_memory_id"]
+                    )
                     if other != memory_id and other not in affected_ids:
                         affected_ids.append(other)
 
@@ -1421,7 +1408,9 @@ class SQLiteMemoryRepository:
 
                 still_ref_ev: set[str] = set()
                 for rem in remaining_rows:
-                    still_ref_ev.update(json.loads(rem["record_json"]).get("evidence_ids", []))
+                    still_ref_ev.update(
+                        json.loads(rem["record_json"]).get("evidence_ids", [])
+                    )
 
                 ev_to_delete = evidence_ids - still_ref_ev
                 candidate_hashes: set[str] = set()
@@ -1433,7 +1422,9 @@ class SQLiteMemoryRepository:
                     ).fetchone()
                     if ev_row is not None:
                         candidate_hashes.add(ev_row["content_hash"])
-                        connection.execute("DELETE FROM evidence_records WHERE evidence_id = ?", (eid,))
+                        connection.execute(
+                            "DELETE FROM evidence_records WHERE evidence_id = ?", (eid,)
+                        )
                         evidence_deleted += 1
 
                 remaining_hashes: set[str] = set()
@@ -1538,7 +1529,9 @@ class SQLiteMemoryRepository:
                 memory_ids = [r["memory_id"] for r in mem_rows]
                 tenant_ev_ids: set[str] = set()
                 for r in mem_rows:
-                    tenant_ev_ids.update(json.loads(r["record_json"]).get("evidence_ids", []))
+                    tenant_ev_ids.update(
+                        json.loads(r["record_json"]).get("evidence_ids", [])
+                    )
 
                 other_rows = connection.execute(
                     "SELECT record_json FROM memories WHERE tenant_id != ?",
@@ -1546,7 +1539,9 @@ class SQLiteMemoryRepository:
                 ).fetchall()
                 other_ev_ids: set[str] = set()
                 for r in other_rows:
-                    other_ev_ids.update(json.loads(r["record_json"]).get("evidence_ids", []))
+                    other_ev_ids.update(
+                        json.loads(r["record_json"]).get("evidence_ids", [])
+                    )
 
                 rels_deleted = 0
                 sync_deleted = 0
@@ -1643,7 +1638,10 @@ class SQLiteMemoryRepository:
                         tenant_id,
                         tenant_id,
                         now_iso,
-                        json.dumps({"tombstone_id": tombstone_id, "counts": counts}, sort_keys=True),
+                        json.dumps(
+                            {"tombstone_id": tombstone_id, "counts": counts},
+                            sort_keys=True,
+                        ),
                     ),
                 )
                 connection.commit()
@@ -1774,7 +1772,9 @@ class SQLiteMemoryRepository:
         with self._lock, self._connect() as connection:
             connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
-    def list_erasure_tombstones(self, *, tenant_id: str | None = None) -> tuple[dict[str, object], ...]:
+    def list_erasure_tombstones(
+        self, *, tenant_id: str | None = None
+    ) -> tuple[dict[str, object], ...]:
         """Return minimal non-content erasure tombstone records."""
         with self._lock, self._connect() as connection:
             if tenant_id is None:

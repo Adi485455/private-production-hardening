@@ -38,7 +38,9 @@ class _FakeBadKeyClient:
         raise _FakeAuthError("401 Unauthorized: invalid or revoked API key")
 
 
-def test_wrong_or_revoked_typesafe_key_falls_back_instead_of_500(tmp_path: Path, monkeypatch) -> None:
+def test_wrong_or_revoked_typesafe_key_falls_back_instead_of_500(
+    tmp_path: Path, monkeypatch
+) -> None:
     import memory_engine.decision.typesafe_adapter as mod
 
     monkeypatch.setattr(
@@ -47,7 +49,9 @@ def test_wrong_or_revoked_typesafe_key_falls_back_instead_of_500(tmp_path: Path,
         lambda: (lambda **kw: kw, lambda **kw: kw, lambda **kw: kw, _FakeBadKeyClient),
     )
     repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
-    ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+    ev_reg = EvidenceRegistry(
+        tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
     adapter = TypeSafeJEVAdapter(model="jev-test")
     orch = MemoryOrchestrator(memory_service=svc, evidence_registry=ev_reg, jev=adapter)
@@ -59,9 +63,22 @@ def test_wrong_or_revoked_typesafe_key_falls_back_instead_of_500(tmp_path: Path,
         client = TestClient(app)
         resp = client.post(
             "/v1/experiences",
-            json={"content": "User prefers dark mode.", "source": "chat", "scope": "user"},
+            json={
+                "content": "User prefers dark mode.",
+                "source": "chat",
+                "scope": "user",
+            },
         )
         assert resp.status_code == 200, resp.text
-        assert resp.json()["action"] in {"store", "ignore", "update", "supersede", "reinforce", "conflict", "uncertain", "escalate"}
+        assert resp.json()["action"] in {
+            "store",
+            "ignore",
+            "update",
+            "supersede",
+            "reinforce",
+            "conflict",
+            "uncertain",
+            "escalate",
+        }
     finally:
         app.dependency_overrides.clear()

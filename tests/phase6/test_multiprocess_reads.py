@@ -16,7 +16,9 @@ from memory_engine.storage import (
 def _writer_proc(db_dir: str, out_q) -> None:
     root = Path(db_dir)
     repo = SQLiteMemoryRepository(root / "memories.sqlite3")
-    ev = EvidenceRegistry(root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo
+    )
     service = PersistentMemoryService(repo)
     orch = MemoryOrchestrator(service, ev)
     res = orch.process("Written by Process A", source="proc-a", scope="shared")

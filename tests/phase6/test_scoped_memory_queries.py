@@ -12,9 +12,13 @@ from memory_engine.storage.persistent_memory_service import PersistentMemoryServ
 from memory_engine.storage.sqlite_memory_repository import SQLiteMemoryRepository
 
 
-def test_list_scoped_memories_filters_tenant_scope_status_and_limit(tmp_path: Path) -> None:
+def test_list_scoped_memories_filters_tenant_scope_status_and_limit(
+    tmp_path: Path,
+) -> None:
     repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
-    ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+    ev_reg = EvidenceRegistry(
+        tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
 
     for tenant in ("t1", "t2"):
@@ -36,9 +40,14 @@ def test_list_scoped_memories_filters_tenant_scope_status_and_limit(tmp_path: Pa
                 if i == 0 and tenant == "t1" and scope == "user":
                     svc.archive(mem.memory_id, expected_version=1)
 
-    res = svc.list_scoped_memories(tenant_id="t1", scope="user", status=MemoryStatus.ACTIVE.value, limit=3)
+    res = svc.list_scoped_memories(
+        tenant_id="t1", scope="user", status=MemoryStatus.ACTIVE.value, limit=3
+    )
     assert len(res) == 3
-    assert all(m.tenant_id == "t1" and m.scope == "user" and m.status == MemoryStatus.ACTIVE for m in res)
+    assert all(
+        m.tenant_id == "t1" and m.scope == "user" and m.status == MemoryStatus.ACTIVE
+        for m in res
+    )
 
     all_t1_user = svc.list_scoped_memories(tenant_id="t1", scope="user")
     assert len(all_t1_user) == 5

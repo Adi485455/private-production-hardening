@@ -34,7 +34,9 @@ def test_concurrent_threads_create_only_one_active_memory(tmp_path):
 
     def run_one(_: int) -> str:
         orch = MemoryOrchestrator(service, ev)
-        return orch.process("  User   prefers   Python! ", source="thread", scope="team-x").action
+        return orch.process(
+            "  User   prefers   Python! ", source="thread", scope="team-x"
+        ).action
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         actions = list(pool.map(run_one, range(8)))
@@ -55,7 +57,13 @@ def test_concurrent_processes_create_only_one_active_memory(tmp_path):
     procs = [
         ctx.Process(
             target=_process_worker,
-            args=(str(root), barrier, queue, "Project Orion uses FalkorDB.", "mp-scope"),
+            args=(
+                str(root),
+                barrier,
+                queue,
+                "Project Orion uses FalkorDB.",
+                "mp-scope",
+            ),
         )
         for _ in range(4)
     ]

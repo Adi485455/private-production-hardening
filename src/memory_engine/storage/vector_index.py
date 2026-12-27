@@ -32,9 +32,7 @@ class VectorIndex:
 
             timeout = configured_qdrant_timeout_seconds()
         self.client = client or QdrantClient(url=url, timeout=timeout)
-        self.embedding_service = (
-            embedding_service or get_embedding_service()
-        )
+        self.embedding_service = embedding_service or get_embedding_service()
         self.collection_name = collection_name
 
         self._ensure_collection()
@@ -88,12 +86,8 @@ class VectorIndex:
             "scope": memory.scope,
             "importance": memory.importance,
             "confidence": memory.confidence,
-            "evidence_ids": [
-                str(evidence_id) for evidence_id in memory.evidence_ids
-            ],
-            "entity_ids": [
-                str(entity_id) for entity_id in memory.entity_ids
-            ],
+            "evidence_ids": [str(evidence_id) for evidence_id in memory.evidence_ids],
+            "entity_ids": [str(entity_id) for entity_id in memory.entity_ids],
             "metadata": memory.metadata,
             "created_at": memory.created_at.isoformat(),
             "updated_at": memory.updated_at.isoformat(),
@@ -115,9 +109,7 @@ class VectorIndex:
         """Remove a memory's vector from the derived index."""
         self.client.delete(
             collection_name=self.collection_name,
-            points_selector=models.PointIdsList(
-                points=[self._point_id(memory_id)]
-            ),
+            points_selector=models.PointIdsList(points=[self._point_id(memory_id)]),
             wait=True,
         )
 
@@ -219,9 +211,7 @@ class VectorIndex:
             filters.append(
                 models.FieldCondition(
                     key="status",
-                    match=models.MatchValue(
-                        value=MemoryStatus.ACTIVE.value
-                    ),
+                    match=models.MatchValue(value=MemoryStatus.ACTIVE.value),
                 )
             )
 

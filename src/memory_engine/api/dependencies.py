@@ -30,15 +30,11 @@ def _indexing_enabled() -> bool:
 @lru_cache(maxsize=1)
 def get_memory_service() -> PersistentMemoryService:
     """Create the shared persistent memory service."""
-    data_dir = Path(
-        os.environ.get("MEMORY_DATA_DIR", ".memory_data")
-    ).resolve()
+    data_dir = Path(os.environ.get("MEMORY_DATA_DIR", ".memory_data")).resolve()
 
     data_dir.mkdir(parents=True, exist_ok=True)
 
-    repository = SQLiteMemoryRepository(
-        data_dir / "memories.sqlite3"
-    )
+    repository = SQLiteMemoryRepository(data_dir / "memories.sqlite3")
 
     # Keep existing tests and local development independent of Docker.
     if not _indexing_enabled():
@@ -85,14 +81,14 @@ def get_memory_service() -> PersistentMemoryService:
 @lru_cache(maxsize=1)
 def get_evidence_registry() -> EvidenceRegistry:
     """Create the shared evidence registry."""
-    data_dir = Path(
-        os.environ.get("MEMORY_DATA_DIR", ".memory_data")
-    ).resolve()
+    data_dir = Path(os.environ.get("MEMORY_DATA_DIR", ".memory_data")).resolve()
 
     object_store = ObjectStore(data_dir / "objects")
 
     service = get_memory_service()
-    sqlite_repo = service.repository if hasattr(service.repository, "get_evidence") else None
+    sqlite_repo = (
+        service.repository if hasattr(service.repository, "get_evidence") else None
+    )
     return EvidenceRegistry(
         data_dir / "evidence",
         object_store,
@@ -140,9 +136,12 @@ def get_memory_orchestrator() -> MemoryOrchestrator:
         evidence_registry=get_evidence_registry(),
         jev=get_jev_provider(),
     )
+
+
 def get_index_synchronizer():
     """Return the configured index synchronizer, if indexing is enabled."""
     return get_memory_service().index_synchronizer
+
 
 def get_vector_index():
     """Return the configured vector index, if indexing is enabled."""
@@ -162,9 +161,7 @@ def get_dream_orchestrator() -> DreamOrchestrator | None:
     if synchronizer is None:
         return None
 
-    data_dir = Path(
-        os.environ.get("MEMORY_DATA_DIR", ".memory_data")
-    ).resolve()
+    data_dir = Path(os.environ.get("MEMORY_DATA_DIR", ".memory_data")).resolve()
     return DreamOrchestrator(
         queue=DreamQueue(data_dir / "dream.sqlite3"),
         memory_service=memory_service,

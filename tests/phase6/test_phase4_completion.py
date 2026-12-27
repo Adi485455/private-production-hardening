@@ -52,7 +52,9 @@ class _HangingGraphIndex:
         return []
 
 
-def test_retrieval_deadline_aborts_hanging_vector_and_graph(tmp_path: Path, monkeypatch) -> None:
+def test_retrieval_deadline_aborts_hanging_vector_and_graph(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.setenv("MEMORY_QDRANT_TIMEOUT_SECONDS", "0.1")
     monkeypatch.setenv("MEMORY_FALKORDB_TIMEOUT_SECONDS", "0.1")
     monkeypatch.setenv("MEMORY_RETRIEVAL_DEADLINE_SECONDS", "0.25")
@@ -101,7 +103,9 @@ def test_only_transient_errors_retry_or_open_circuit_breaker() -> None:
     assert is_transient_error(RuntimeError("HTTP 401 invalid api key")) is False
     assert is_transient_error(RuntimeError("HTTP 404 not found")) is False
 
-    cb = CircuitBreaker("non_transient_test", failure_threshold=1, recovery_timeout_seconds=10.0)
+    cb = CircuitBreaker(
+        "non_transient_test", failure_threshold=1, recovery_timeout_seconds=10.0
+    )
     calls = 0
 
     def _bad_request():
@@ -131,13 +135,17 @@ def test_embed_batch_respects_configured_batch_size(monkeypatch) -> None:
     assert batch_sizes_seen == [2, 2, 1]
 
 
-def test_ready_exempt_from_concurrency_and_index_queue_full_returns_503(tmp_path: Path, monkeypatch) -> None:
+def test_ready_exempt_from_concurrency_and_index_queue_full_returns_503(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.delenv("MEMORY_API_KEYS", raising=False)
     monkeypatch.setenv("MEMORY_INDEX_SYNC_MAX_QUEUE_DEPTH", "1")
     get_rate_limiter().reset()
 
     repo = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
-    ev = EvidenceRegistry(tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
     svc.create(
         Memory(
@@ -155,14 +163,20 @@ def test_ready_exempt_from_concurrency_and_index_queue_full_returns_503(tmp_path
     try:
         with TestClient(app) as client:
             assert client.get("/ready").status_code == 200
-            r_full = client.post("/v1/memories", json={"content": "overflow", "source": "test", "scope": "user"})
+            r_full = client.post(
+                "/v1/memories",
+                json={"content": "overflow", "source": "test", "scope": "user"},
+            )
             assert r_full.status_code == 503
             assert r_full.json()["error_code"] == "index_queue_full"
 
             # When shutting down, /ready returns 503 and writes return 503 shutting_down
             app.state.shutting_down = True
             assert client.get("/ready").status_code == 503
-            r_sd = client.post("/v1/memories", json={"content": "during shutdown", "source": "test", "scope": "user"})
+            r_sd = client.post(
+                "/v1/memories",
+                json={"content": "during shutdown", "source": "test", "scope": "user"},
+            )
             assert r_sd.status_code == 503
             assert r_sd.json()["error_code"] == "shutting_down"
             # /health stays 200 liveness
@@ -189,7 +203,16 @@ def test_real_sigterm_graceful_shutdown(tmp_path: Path) -> None:
     env["MEMORY_SHUTDOWN_GRACE_SECONDS"] = "5"
 
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "memory_engine.api.app:app", "--host", "127.0.0.1", "--port", str(port)],
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "memory_engine.api.app:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+        ],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

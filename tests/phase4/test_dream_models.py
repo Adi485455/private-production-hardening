@@ -52,7 +52,5 @@ def test_dream_result_rejects_completion_before_start():
         DreamResult(
             job_id="job-1",
             started_at=now,
-            completed_at=datetime(
-                2000, 1, 1, tzinfo=UTC
-            ),
+            completed_at=datetime(2000, 1, 1, tzinfo=UTC),
         )

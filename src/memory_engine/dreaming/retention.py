@@ -95,7 +95,9 @@ def run_retention_pass(
 
     all_tenant_memories = memory_service.list_memories(tenant_id=tenant_id)
     memories = [m for m in all_tenant_memories if m.status == MemoryStatus.ACTIVE]
-    archived_memories = [m for m in all_tenant_memories if m.status == MemoryStatus.ARCHIVED]
+    archived_memories = [
+        m for m in all_tenant_memories if m.status == MemoryStatus.ARCHIVED
+    ]
 
     archived_candidates: list[dict[str, Any]] = []
     evidence_expired: list[dict[str, Any]] = []

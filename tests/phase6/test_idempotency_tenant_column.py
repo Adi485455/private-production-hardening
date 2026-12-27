@@ -11,7 +11,9 @@ from memory_engine.storage.persistent_memory_service import PersistentMemoryServ
 from memory_engine.storage.sqlite_memory_repository import SQLiteMemoryRepository
 
 
-def test_migration_v9_backfills_tenant_id_and_erasure_uses_exact_equality(tmp_path: Path) -> None:
+def test_migration_v9_backfills_tenant_id_and_erasure_uses_exact_equality(
+    tmp_path: Path,
+) -> None:
     db_path = tmp_path / "memories.sqlite3"
     repo = SQLiteMemoryRepository(db_path)
     svc = PersistentMemoryService(repo)
@@ -68,14 +70,20 @@ def test_migration_v9_backfills_tenant_id_and_erasure_uses_exact_equality(tmp_pa
     svc2 = PersistentMemoryService(repo2)
 
     conn = sqlite3.connect(db_path)
-    backfilled = dict(conn.execute("SELECT idempotency_key, tenant_id FROM idempotency_keys").fetchall())
+    backfilled = dict(
+        conn.execute(
+            "SELECT idempotency_key, tenant_id FROM idempotency_keys"
+        ).fetchall()
+    )
     conn.close()
     assert backfilled == {"k1": "acme", "k2": "acme:eu", "k3": "a_b", "k4": "aXb"}
 
     # Erase "acme" -> "acme:eu" must remain untouched!
     svc2.erase_tenant("acme", actor_key_id="plat", actor_tenant_id="ops")
     conn = sqlite3.connect(db_path)
-    remaining_keys = {r[0] for r in conn.execute("SELECT tenant_id FROM idempotency_keys").fetchall()}
+    remaining_keys = {
+        r[0] for r in conn.execute("SELECT tenant_id FROM idempotency_keys").fetchall()
+    }
     conn.close()
     assert "acme" not in remaining_keys
     assert "acme:eu" in remaining_keys
@@ -84,7 +92,9 @@ def test_migration_v9_backfills_tenant_id_and_erasure_uses_exact_equality(tmp_pa
     # Erase "a_b" -> "aXb" must remain untouched! (proves no SQL LIKE '_' wildcard)
     svc2.erase_tenant("a_b", actor_key_id="plat", actor_tenant_id="ops")
     conn = sqlite3.connect(db_path)
-    remaining_keys2 = {r[0] for r in conn.execute("SELECT tenant_id FROM idempotency_keys").fetchall()}
+    remaining_keys2 = {
+        r[0] for r in conn.execute("SELECT tenant_id FROM idempotency_keys").fetchall()
+    }
     conn.close()
     assert remaining_keys2 == {"acme:eu", "aXb"}
     assert len(repo2.list_memories(tenant_id="aXb")) == 1

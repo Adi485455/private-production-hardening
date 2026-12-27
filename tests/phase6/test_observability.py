@@ -18,7 +18,9 @@ from memory_engine.storage.persistent_memory_service import PersistentMemoryServ
 from memory_engine.storage.sqlite_memory_repository import SQLiteMemoryRepository
 
 
-def test_request_id_propagated_canary_not_logged_and_metrics_bounded(tmp_path: Path, monkeypatch, caplog) -> None:
+def test_request_id_propagated_canary_not_logged_and_metrics_bounded(
+    tmp_path: Path, monkeypatch, caplog
+) -> None:
     monkeypatch.setenv("MEMORY_KEY_PEPPER", "test-pepper-at-least-16-chars")
     monkeypatch.setenv("MEMORY_METRICS_TOKEN", "prom-secret-token-xyz")
     monkeypatch.delenv("MEMORY_API_KEYS", raising=False)
@@ -27,10 +29,14 @@ def test_request_id_propagated_canary_not_logged_and_metrics_bounded(tmp_path: P
 
     db_path = tmp_path / "memories.sqlite3"
     repo = SQLiteMemoryRepository(db_path)
-    ev = EvidenceRegistry(tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
     key_store = ApiKeyStore(db_path)
-    _, user_key = key_store.create_key(tenant_id="tenant_canary", name="u1", scopes=["read", "write"])
+    _, user_key = key_store.create_key(
+        tenant_id="tenant_canary", name="u1", scopes=["read", "write"]
+    )
 
     canary_content = "CANARY_MEM_CONTENT_998877"
     canary_pii = "canary_alice@secret.example"
@@ -42,7 +48,11 @@ def test_request_id_propagated_canary_not_logged_and_metrics_bounded(tmp_path: P
         with caplog.at_level(logging.INFO):
             r = client.post(
                 "/v1/memories",
-                json={"content": f"{canary_content} {canary_pii}", "source": "chat", "scope": "user"},
+                json={
+                    "content": f"{canary_content} {canary_pii}",
+                    "source": "chat",
+                    "scope": "user",
+                },
                 headers={"X-API-Key": user_key, "X-Request-ID": "req-abc-123"},
             )
         assert r.status_code == 201
@@ -56,10 +66,14 @@ def test_request_id_propagated_canary_not_logged_and_metrics_bounded(tmp_path: P
 
         # /metrics rejects regular user key (403) and missing auth (401)
         assert client.get("/metrics").status_code == 401
-        assert client.get("/metrics", headers={"X-API-Key": user_key}).status_code == 403
+        assert (
+            client.get("/metrics", headers={"X-API-Key": user_key}).status_code == 403
+        )
 
         # /metrics accepts MEMORY_METRICS_TOKEN
-        m_resp = client.get("/metrics", headers={"X-Metrics-Token": "prom-secret-token-xyz"})
+        m_resp = client.get(
+            "/metrics", headers={"X-Metrics-Token": "prom-secret-token-xyz"}
+        )
         assert m_resp.status_code == 200
         body = m_resp.text
         assert "http_requests_total" in body

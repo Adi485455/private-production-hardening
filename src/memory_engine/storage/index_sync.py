@@ -170,9 +170,7 @@ class IndexSynchronizer:
     def process_pending(self) -> ReconciliationResult:
         """Retry jobs recorded in the durable outbox."""
         if self.job_repository is None:
-            raise RuntimeError(
-                "A job repository is required to process pending jobs"
-            )
+            raise RuntimeError("A job repository is required to process pending jobs")
 
         list_retryable = getattr(
             self.job_repository, "list_retryable_index_sync_jobs", None
@@ -188,9 +186,7 @@ class IndexSynchronizer:
             memory_id = job["memory_id"]
 
             try:
-                memory = self.canonical_source.get(
-                    MemoryId(value=memory_id)
-                )
+                memory = self.canonical_source.get(MemoryId(value=memory_id))
             except KeyError:
                 # Do not delete a job automatically when its canonical
                 # record is missing; preserve it for investigation.
@@ -236,8 +232,16 @@ class IndexSynchronizer:
 
         vec_sigs = vec_sigs_fn() if vec_sigs_fn is not None else None
         graph_sigs = graph_sigs_fn() if graph_sigs_fn is not None else None
-        vector_ids = set(vec_sigs.keys()) if vec_sigs is not None else (list_vec_ids() if list_vec_ids is not None else None)
-        graph_ids = set(graph_sigs.keys()) if graph_sigs is not None else (list_graph_ids() if list_graph_ids is not None else None)
+        vector_ids = (
+            set(vec_sigs.keys())
+            if vec_sigs is not None
+            else (list_vec_ids() if list_vec_ids is not None else None)
+        )
+        graph_ids = (
+            set(graph_sigs.keys())
+            if graph_sigs is not None
+            else (list_graph_ids() if list_graph_ids is not None else None)
+        )
 
         if not force_reindex and vec_sigs is not None and graph_sigs is not None:
             to_sync = []
@@ -260,12 +264,16 @@ class IndexSynchronizer:
                 try:
                     self.vector_index.delete(orphan_id)
                 except Exception as exc:
-                    results.append(IndexSyncResult(
-                        memory_id=orphan_id,
-                        graph_synced=True,
-                        vector_synced=False,
-                        errors=(f"orphan vector delete: {type(exc).__name__}: {exc}",),
-                    ))
+                    results.append(
+                        IndexSyncResult(
+                            memory_id=orphan_id,
+                            graph_synced=True,
+                            vector_synced=False,
+                            errors=(
+                                f"orphan vector delete: {type(exc).__name__}: {exc}",
+                            ),
+                        )
+                    )
 
         # Prune orphan graph nodes absent from canonical SQLite
         del_graph_mem = getattr(self.graph_index, "delete_memory", None)
@@ -274,12 +282,16 @@ class IndexSynchronizer:
                 try:
                     del_graph_mem(orphan_id)
                 except Exception as exc:
-                    results.append(IndexSyncResult(
-                        memory_id=orphan_id,
-                        graph_synced=False,
-                        vector_synced=True,
-                        errors=(f"orphan graph delete: {type(exc).__name__}: {exc}",),
-                    ))
+                    results.append(
+                        IndexSyncResult(
+                            memory_id=orphan_id,
+                            graph_synced=False,
+                            vector_synced=True,
+                            errors=(
+                                f"orphan graph delete: {type(exc).__name__}: {exc}",
+                            ),
+                        )
+                    )
 
         list_relationships = getattr(
             self.job_repository, "list_dream_relationships", None
@@ -298,19 +310,25 @@ class IndexSynchronizer:
                         relationship_id=relationship["relationship_id"],
                     )
                 except Exception as exc:
-                    results.append(IndexSyncResult(
-                        memory_id=relationship["relationship_id"],
-                        graph_synced=False,
-                        vector_synced=True,
-                        errors=(f"graph relationship: {type(exc).__name__}: {exc}",),
-                    ))
+                    results.append(
+                        IndexSyncResult(
+                            memory_id=relationship["relationship_id"],
+                            graph_synced=False,
+                            vector_synced=True,
+                            errors=(
+                                f"graph relationship: {type(exc).__name__}: {exc}",
+                            ),
+                        )
+                    )
                 else:
-                    results.append(IndexSyncResult(
-                        memory_id=relationship["relationship_id"],
-                        graph_synced=True,
-                        vector_synced=True,
-                        errors=(),
-                    ))
+                    results.append(
+                        IndexSyncResult(
+                            memory_id=relationship["relationship_id"],
+                            graph_synced=True,
+                            vector_synced=True,
+                            errors=(),
+                        )
+                    )
 
         successful = sum(result.successful for result in results)
         return ReconciliationResult(

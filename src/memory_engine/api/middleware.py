@@ -26,7 +26,9 @@ class RateLimitStore(Protocol):
     """Pluggable rate-limit backend interface (in-memory now, Redis-ready)."""
 
     def reset(self) -> None: ...
-    def check(self, key: str, *, max_requests: int, window_seconds: int) -> tuple[bool, int]: ...
+    def check(
+        self, key: str, *, max_requests: int, window_seconds: int
+    ) -> tuple[bool, int]: ...
 
 
 class InMemoryRateLimiter:
@@ -58,7 +60,9 @@ class InMemoryRateLimiter:
         with self._lock:
             # Prune expired idle buckets periodically so unique IPs/keys cannot grow unboundedly.
             if len(self._buckets) > 1024:
-                stale = [k for k, dq in self._buckets.items() if not dq or dq[-1] <= cutoff]
+                stale = [
+                    k for k, dq in self._buckets.items() if not dq or dq[-1] <= cutoff
+                ]
                 for k in stale:
                     del self._buckets[k]
             bucket = self._buckets[key]
@@ -87,7 +91,9 @@ def get_failed_auth_limiter() -> InMemoryRateLimiter:
     return _failed_auth_limiter
 
 
-_WEAK_KEYS = frozenset({"changeme", "test", "secret", "default", "password", "admin", "123456"})
+_WEAK_KEYS = frozenset(
+    {"changeme", "test", "secret", "default", "password", "admin", "123456"}
+)
 
 
 def validate_production_secrets(db_path: str | None = None) -> None:
@@ -108,7 +114,9 @@ def validate_production_secrets(db_path: str | None = None) -> None:
             "MEMORY_ENV=production requires MEMORY_API_KEYS or at least one active DB API key."
         )
     metrics_token = os.getenv("MEMORY_METRICS_TOKEN", "").strip()
-    if metrics_token and (metrics_token.lower() in _WEAK_KEYS or len(metrics_token) < 12):
+    if metrics_token and (
+        metrics_token.lower() in _WEAK_KEYS or len(metrics_token) < 12
+    ):
         raise RuntimeError(
             "MEMORY_ENV=production refuses weak or short (<12 chars) MEMORY_METRICS_TOKEN."
         )
@@ -182,7 +190,9 @@ def _required_scopes(method: str, path: str) -> frozenset[str]:
 def configured_memory_env() -> str:
     env = os.getenv("MEMORY_ENV", "development").strip().lower()
     if env not in {"development", "production"}:
-        raise ValueError(f"Invalid MEMORY_ENV={env!r}. Expected 'development' or 'production'.")
+        raise ValueError(
+            f"Invalid MEMORY_ENV={env!r}. Expected 'development' or 'production'."
+        )
     return env
 
 
@@ -196,7 +206,11 @@ def configured_max_request_bytes() -> int:
 def _extract_client_ip(request: Request) -> str:
     """Return the rightmost untrusted IP from X-Forwarded-For when direct peer is trusted."""
     direct_ip = request.client.host if request.client else "unknown"
-    default_proxies = "127.0.0.1,::1" if configured_memory_env() == "production" else "127.0.0.1,::1,testclient"
+    default_proxies = (
+        "127.0.0.1,::1"
+        if configured_memory_env() == "production"
+        else "127.0.0.1,::1,testclient"
+    )
     trusted = {
         p.strip()
         for p in os.getenv("MEMORY_TRUSTED_PROXIES", default_proxies).split(",")
@@ -215,10 +229,15 @@ def _extract_client_ip(request: Request) -> str:
 class SecurityHeadersAndHardeningMiddleware(BaseHTTPMiddleware):
     """Enforce request size caps, production docs disabling, and security headers."""
 
-    DOCS_PATHS = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
+    DOCS_PATHS = frozenset(
+        {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
+    )
 
     async def dispatch(self, request: Request, call_next):
-        if configured_memory_env() == "production" and request.url.path in self.DOCS_PATHS:
+        if (
+            configured_memory_env() == "production"
+            and request.url.path in self.DOCS_PATHS
+        ):
             return JSONResponse(status_code=404, content={"detail": "Not Found"})
 
         max_bytes = configured_max_request_bytes()
@@ -226,14 +245,20 @@ class SecurityHeadersAndHardeningMiddleware(BaseHTTPMiddleware):
         if content_len is not None:
             try:
                 if int(content_len) > max_bytes:
-                    return JSONResponse(status_code=413, content={"detail": "Request body too large"})
+                    return JSONResponse(
+                        status_code=413, content={"detail": "Request body too large"}
+                    )
             except ValueError:
-                return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length"})
+                return JSONResponse(
+                    status_code=400, content={"detail": "Invalid Content-Length"}
+                )
 
         if request.method in {"POST", "PATCH", "PUT"}:
             body = await request.body()
             if len(body) > max_bytes:
-                return JSONResponse(status_code=413, content={"detail": "Request body too large"})
+                return JSONResponse(
+                    status_code=413, content={"detail": "Request body too large"}
+                )
 
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -252,7 +277,9 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
         if path in PUBLIC_PATHS:
             request.state.tenant_id = "default"
             request.state.key_id = "anonymous"
-            request.state.scopes = frozenset({"read", "write", "tenant_admin", "platform_admin", "admin"})
+            request.state.scopes = frozenset(
+                {"read", "write", "tenant_admin", "platform_admin", "admin"}
+            )
             return await call_next(request)
 
         # Allow /metrics to authenticate solely via MEMORY_METRICS_TOKEN when configured
@@ -263,7 +290,11 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
                 auth = request.headers.get("Authorization", "")
                 if auth.lower().startswith("bearer "):
                     provided = auth[7:].strip()
-            if metrics_token and provided and hmac.compare_digest(provided, metrics_token):
+            if (
+                metrics_token
+                and provided
+                and hmac.compare_digest(provided, metrics_token)
+            ):
                 request.state.tenant_id = "metrics"
                 request.state.key_id = "metrics_token"
                 request.state.scopes = frozenset({"metrics"})
@@ -296,13 +327,25 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
                     if len(bucket) >= fail_limit:
                         return JSONResponse(
                             status_code=429,
-                            content={"detail": "Too many failed authentication attempts"},
+                            content={
+                                "detail": "Too many failed authentication attempts"
+                            },
                             headers={"Retry-After": str(fail_window)},
                         )
 
-            matched_tenant = _resolve_env_api_key(api_key, configured_keys) if (api_key and configured_keys) else None
-            scopes: frozenset[str] = frozenset({"read", "write", "tenant_admin", "platform_admin", "admin"})
-            rate_key_id = f"env:{hashlib.sha256(api_key.encode('utf-8')).hexdigest()[:16]}" if api_key else "env"
+            matched_tenant = (
+                _resolve_env_api_key(api_key, configured_keys)
+                if (api_key and configured_keys)
+                else None
+            )
+            scopes: frozenset[str] = frozenset(
+                {"read", "write", "tenant_admin", "platform_admin", "admin"}
+            )
+            rate_key_id = (
+                f"env:{hashlib.sha256(api_key.encode('utf-8')).hexdigest()[:16]}"
+                if api_key
+                else "env"
+            )
 
             if matched_tenant is None and key_store is not None and api_key:
                 try:
@@ -311,7 +354,10 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
                     if "locked" in str(exc).lower() or "busy" in str(exc).lower():
                         return JSONResponse(
                             status_code=503,
-                            content={"detail": "Database busy; please retry", "error_code": "db_busy"},
+                            content={
+                                "detail": "Database busy; please retry",
+                                "error_code": "db_busy",
+                            },
                             headers={"Retry-After": "1"},
                         )
                     raise
@@ -336,7 +382,9 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
             if not (scopes & needed_scopes):
                 return JSONResponse(
                     status_code=403,
-                    content={"detail": f"API key lacks required scope: {sorted(needed_scopes)}"},
+                    content={
+                        "detail": f"API key lacks required scope: {sorted(needed_scopes)}"
+                    },
                 )
 
             request.state.tenant_id = matched_tenant
@@ -346,7 +394,9 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
         else:
             request.state.tenant_id = "default"
             request.state.key_id = "anonymous"
-            request.state.scopes = frozenset({"read", "write", "tenant_admin", "platform_admin", "admin"})
+            request.state.scopes = frozenset(
+                {"read", "write", "tenant_admin", "platform_admin", "admin"}
+            )
             client_ip = _extract_client_ip(request)
             rate_key = f"ip:{client_ip}"
 
@@ -368,12 +418,17 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
         repo = getattr(service, "repository", None)
         if repo is None:
             from memory_engine.api.dependencies import get_memory_service as _gms
+
             ov = request.app.dependency_overrides.get(_gms)
             if ov is not None:
                 repo = getattr(ov(), "repository", None)
 
         max_per_day = int(os.getenv("MEMORY_TENANT_MAX_REQUESTS_PER_DAY", "0"))
-        if max_per_day > 0 and repo is not None and hasattr(repo, "check_and_increment_daily_quota"):
+        if (
+            max_per_day > 0
+            and repo is not None
+            and hasattr(repo, "check_and_increment_daily_quota")
+        ):
             try:
                 within_quota = repo.check_and_increment_daily_quota(
                     request.state.tenant_id, max_per_day=max_per_day
@@ -382,7 +437,10 @@ class AuthAndRateLimitMiddleware(BaseHTTPMiddleware):
                 if "locked" in str(exc).lower() or "busy" in str(exc).lower():
                     return JSONResponse(
                         status_code=503,
-                        content={"detail": "Database busy; please retry", "error_code": "db_busy"},
+                        content={
+                            "detail": "Database busy; please retry",
+                            "error_code": "db_busy",
+                        },
                         headers={"Retry-After": "1"},
                     )
                 raise
@@ -466,7 +524,10 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
             if "locked" in str(exc).lower() or "busy" in str(exc).lower():
                 return JSONResponse(
                     status_code=503,
-                    content={"detail": "Database busy; please retry", "error_code": "db_busy"},
+                    content={
+                        "detail": "Database busy; please retry",
+                        "error_code": "db_busy",
+                    },
                     headers={"Retry-After": "1"},
                 )
             raise
@@ -474,12 +535,16 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
         if state == "in_progress":
             return JSONResponse(
                 status_code=409,
-                content={"detail": "Request with this Idempotency-Key is already in progress"},
+                content={
+                    "detail": "Request with this Idempotency-Key is already in progress"
+                },
             )
         if state == "mismatch":
             return JSONResponse(
                 status_code=422,
-                content={"detail": "Idempotency-Key reused with a different request payload"},
+                content={
+                    "detail": "Idempotency-Key reused with a different request payload"
+                },
             )
         if state == "completed":
             return JSONResponse(
@@ -537,17 +602,27 @@ class ConcurrencyLimitMiddleware(BaseHTTPMiddleware):
         if getattr(request.app.state, "shutting_down", False):
             return JSONResponse(
                 status_code=503,
-                content={"detail": "Server is shutting down", "error_code": "shutting_down"},
+                content={
+                    "detail": "Server is shutting down",
+                    "error_code": "shutting_down",
+                },
                 headers={"Retry-After": "5"},
             )
         from memory_engine.resilience import configured_max_concurrent_requests
 
-        limit = self._explicit_max if self._explicit_max is not None else configured_max_concurrent_requests()
+        limit = (
+            self._explicit_max
+            if self._explicit_max is not None
+            else configured_max_concurrent_requests()
+        )
         with self._lock:
             if self._active >= limit:
                 return JSONResponse(
                     status_code=503,
-                    content={"detail": "Server busy; max concurrent requests reached", "error_code": "backpressure"},
+                    content={
+                        "detail": "Server busy; max concurrent requests reached",
+                        "error_code": "backpressure",
+                    },
                     headers={"Retry-After": "1"},
                 )
             self._active += 1

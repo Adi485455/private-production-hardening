@@ -47,10 +47,7 @@ class DreamJob:
         if self.status == DreamJobStatus.RUNNING and self.started_at is None:
             raise ValueError("A running job requires started_at")
 
-        if (
-            self.status == DreamJobStatus.COMPLETED
-            and self.completed_at is None
-        ):
+        if self.status == DreamJobStatus.COMPLETED and self.completed_at is None:
             raise ValueError("A completed job requires completed_at")
 
         for timestamp in (

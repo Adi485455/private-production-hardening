@@ -89,7 +89,9 @@ class TombstoneLog:
             if entry.get("prev_hash") != prev:
                 return False
             expected_hash = entry.get("entry_hash")
-            payload = {k: v for k, v in entry.items() if k not in {"prev_hash", "entry_hash"}}
+            payload = {
+                k: v for k, v in entry.items() if k not in {"prev_hash", "entry_hash"}
+            }
             if self._compute_hash(prev, payload) != expected_hash:
                 return False
             prev = str(expected_hash)

@@ -90,11 +90,16 @@ def test_retry_with_backoff_recovers_on_transient_failure() -> None:
             raise TimeoutError("transient timeout")
         return "recovered"
 
-    assert retry_with_backoff(_flaky, max_attempts=3, base_delay_seconds=0.01) == "recovered"
+    assert (
+        retry_with_backoff(_flaky, max_attempts=3, base_delay_seconds=0.01)
+        == "recovered"
+    )
     assert attempts == 2
 
 
-def test_retrieval_degrades_qdrant_down_graph_down_and_embedding_failure(tmp_path: Path) -> None:
+def test_retrieval_degrades_qdrant_down_graph_down_and_embedding_failure(
+    tmp_path: Path,
+) -> None:
     from memory_engine.retrieval.engine import reset_retrieval_breakers
 
     reset_retrieval_breakers()
@@ -103,7 +108,9 @@ def test_retrieval_degrades_qdrant_down_graph_down_and_embedding_failure(tmp_pat
     ev_reg = EvidenceRegistry(tmp_path / "evidence", obj, sqlite_repository=repo)
     svc = PersistentMemoryService(repo)
 
-    ev = ev_reg.prepare(b"python resilience testing guide", source="doc", tenant_id="t1")
+    ev = ev_reg.prepare(
+        b"python resilience testing guide", source="doc", tenant_id="t1"
+    )
     mem = svc.create(
         Memory(
             memory_id=MemoryId.new(),
@@ -154,7 +161,9 @@ def test_retrieval_degrades_qdrant_down_graph_down_and_embedding_failure(tmp_pat
     assert len(out3.items) == 1
 
 
-def test_chat_provider_errors_return_503_with_error_code_and_lifespan_sets_ready(tmp_path: Path, monkeypatch) -> None:
+def test_chat_provider_errors_return_503_with_error_code_and_lifespan_sets_ready(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.delenv("MEMORY_API_KEYS", raising=False)
     get_rate_limiter().reset()
 

@@ -28,7 +28,9 @@ def _referenced_content_hashes(backed_up_db: Path) -> set[str]:
         return set()
     conn = sqlite3.connect(f"file:{backed_up_db}?mode=ro", uri=True)
     try:
-        rows = conn.execute("SELECT DISTINCT content_hash FROM evidence_records").fetchall()
+        rows = conn.execute(
+            "SELECT DISTINCT content_hash FROM evidence_records"
+        ).fetchall()
         return {str(r[0]) for r in rows if r[0]}
     except sqlite3.OperationalError:
         return set()
@@ -60,7 +62,11 @@ def _copy_objects_safe(src_objects: Path, dst_objects: Path, backed_up_db: Path)
             copied += 1
         except FileNotFoundError as exc:
             sharded_hash = f"{src_file.parent.name}{src_file.name}"
-            if sharded_hash in referenced or src_file.name in referenced or src_file.stem in referenced:
+            if (
+                sharded_hash in referenced
+                or src_file.name in referenced
+                or src_file.stem in referenced
+            ):
                 raise RuntimeError(
                     f"Referenced evidence object vanished during backup: {rel}"
                 ) from exc
@@ -103,7 +109,9 @@ def create_online_backup(data_dir: Path, backup_dir: Path) -> dict[str, object]:
     dst_objects = backup_dir / "objects"
     object_count = 0
     if src_objects.exists():
-        object_count = _copy_objects_safe(src_objects, dst_objects, backup_dir / "memories.sqlite3")
+        object_count = _copy_objects_safe(
+            src_objects, dst_objects, backup_dir / "memories.sqlite3"
+        )
 
     tombstone_log_path = data_dir / "tombstones.jsonl"
     tombstone_pos = {"count": 0, "head_hash": "0" * 64}
@@ -120,7 +128,9 @@ def create_online_backup(data_dir: Path, backup_dir: Path) -> dict[str, object]:
         "object_count": object_count,
         "tombstone_log": tombstone_pos,
     }
-    (backup_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+    (backup_dir / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8"
+    )
     return manifest
 
 
@@ -150,7 +160,9 @@ def decrypt_file_aes_gcm(src_path: Path, dst_path: Path, key: bytes) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Online backup for Cognitive Memory Engine")
+    parser = argparse.ArgumentParser(
+        description="Online backup for Cognitive Memory Engine"
+    )
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--backup-dir", type=Path, required=True)
     args = parser.parse_args()

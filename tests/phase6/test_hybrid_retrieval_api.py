@@ -46,9 +46,7 @@ class FakeSynchronizer:
 
 def test_retrieve_uses_vector_graph_sqlite_and_evidence(tmp_path):
     root = tmp_path / "data"
-    service = PersistentMemoryService(
-        SQLiteMemoryRepository(root / "memories.sqlite3")
-    )
+    service = PersistentMemoryService(SQLiteMemoryRepository(root / "memories.sqlite3"))
     evidence = EvidenceRegistry(root / "evidence", ObjectStore(root / "objects"))
 
     app.dependency_overrides[get_memory_service] = lambda: service
@@ -62,20 +60,28 @@ def test_retrieve_uses_vector_graph_sqlite_and_evidence(tmp_path):
         ):
             response = client.post(
                 "/v1/memories",
-                json={"content": content, "source": "test-source", "scope": "team-a" if len(created) < 2 else "team-b"},
+                json={
+                    "content": content,
+                    "source": "test-source",
+                    "scope": "team-a" if len(created) < 2 else "team-b",
+                },
             )
             assert response.status_code == 201, response.text
             created.append(response.json())
 
         seed_id, graph_id, other_scope_id = [item["memory_id"] for item in created]
         service.archive(MemoryId(value=other_scope_id), expected_version=1)
-        app.dependency_overrides[get_vector_index] = lambda: FakeVectorIndex([
-            {"memory_id": seed_id, "score": 0.91},
-            # Deliberately return a cross-scope candidate; SQLite must reject it.
-            {"memory_id": other_scope_id, "score": 0.88},
-        ])
+        app.dependency_overrides[get_vector_index] = lambda: FakeVectorIndex(
+            [
+                {"memory_id": seed_id, "score": 0.91},
+                # Deliberately return a cross-scope candidate; SQLite must reject it.
+                {"memory_id": other_scope_id, "score": 0.88},
+            ]
+        )
         app.dependency_overrides[get_index_synchronizer] = lambda: FakeSynchronizer(
-            FakeGraphIndex([{"seed": seed_id}, {"id": graph_id}, {"id": other_scope_id}])
+            FakeGraphIndex(
+                [{"seed": seed_id}, {"id": graph_id}, {"id": other_scope_id}]
+            )
         )
 
         try:
@@ -92,7 +98,9 @@ def test_retrieve_uses_vector_graph_sqlite_and_evidence(tmp_path):
     assert {item["relation"] for item in body["items"]} == {"semantic", "graph"}
     assert all(item["memory"]["scope"] == "team-a" for item in body["items"])
     assert all(item["memory"]["status"] == "active" for item in body["items"])
-    seed_result = next(item for item in body["items"] if item["memory"]["memory_id"] == seed_id)
+    seed_result = next(
+        item for item in body["items"] if item["memory"]["memory_id"] == seed_id
+    )
     assert seed_result["evidence"][0]["source"] == "test-source"
     assert seed_result["evidence"][0]["content"] == "The team prefers Python."
     assert seed_result["evidence"][0]["content_hash"]

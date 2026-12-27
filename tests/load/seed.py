@@ -114,7 +114,17 @@ def seed_database(
                         "metadata": {"seed": True},
                     }
                 )
-                ev_rows.append((eid, "load-seed", ev_hash, now_iso, None, None, json.dumps({"tenant_id": tenant_id})))
+                ev_rows.append(
+                    (
+                        eid,
+                        "load-seed",
+                        ev_hash,
+                        now_iso,
+                        None,
+                        None,
+                        json.dumps({"tenant_id": tenant_id}),
+                    )
+                )
                 rows.append(
                     (
                         mid,
@@ -179,7 +189,9 @@ def seed_database(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bulk seed Cognitive Memory Engine for load tests")
+    parser = argparse.ArgumentParser(
+        description="Bulk seed Cognitive Memory Engine for load tests"
+    )
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--total-memories", type=int, default=10_000)
     parser.add_argument("--tenants", type=int, default=20)

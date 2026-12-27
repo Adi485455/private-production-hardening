@@ -20,7 +20,9 @@ def test_atomic_evidence_rolls_back_on_memory_failure_and_gc_sweeps_orphan(tmp_p
     root = tmp_path / "atomic_ev"
     repo = SQLiteMemoryRepository(root / "memories.sqlite3")
     obj_store = ObjectStore(root / "objects")
-    evidence_reg = EvidenceRegistry(root / "evidence", obj_store, sqlite_repository=repo)
+    evidence_reg = EvidenceRegistry(
+        root / "evidence", obj_store, sqlite_repository=repo
+    )
     service = PersistentMemoryService(repo)
     orchestrator = MemoryOrchestrator(service, evidence_reg)
 

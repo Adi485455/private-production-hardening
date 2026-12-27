@@ -14,7 +14,9 @@ from memory_engine.storage.sqlite_memory_repository import SQLiteMemoryRepositor
 
 def test_sqlite_mode_never_populates_in_memory_manager_dict(tmp_path: Path) -> None:
     repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
-    ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+    ev_reg = EvidenceRegistry(
+        tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
 
     for i in range(50):

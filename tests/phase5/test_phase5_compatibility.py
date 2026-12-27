@@ -27,9 +27,7 @@ def build_test_dependencies(tmp_path):
     data_dir = tmp_path / "memory_data"
     data_dir.mkdir()
 
-    repository = SQLiteMemoryRepository(
-        data_dir / "memories.sqlite3"
-    )
+    repository = SQLiteMemoryRepository(data_dir / "memories.sqlite3")
     memory_service = PersistentMemoryService(repository)
 
     evidence_registry = EvidenceRegistry(
@@ -48,9 +46,7 @@ def build_test_dependencies(tmp_path):
 def test_phase5_orchestrator_uses_existing_formation_and_decision_layers(
     tmp_path,
 ):
-    memory_service, evidence_registry, orchestrator = (
-        build_test_dependencies(tmp_path)
-    )
+    memory_service, evidence_registry, orchestrator = build_test_dependencies(tmp_path)
 
     assert isinstance(orchestrator.ingestor, ExperienceIngestor)
     assert isinstance(orchestrator.candidate_builder, CandidateBuilder)
@@ -75,9 +71,7 @@ def test_phase5_orchestrator_uses_existing_formation_and_decision_layers(
 def test_phase5_storage_preserves_canonical_memory_and_event_history(
     tmp_path,
 ):
-    memory_service, _, orchestrator = build_test_dependencies(
-        tmp_path
-    )
+    memory_service, _, orchestrator = build_test_dependencies(tmp_path)
 
     result = orchestrator.process(
         "The user prefers concise explanations.",
@@ -94,9 +88,7 @@ def test_phase5_storage_preserves_canonical_memory_and_event_history(
     events = memory_service.list_events_for_memory(memory_id)
 
     assert restored_memory.memory_id == memory_id
-    assert restored_memory.content == (
-        "The user prefers concise explanations."
-    )
+    assert restored_memory.content == ("The user prefers concise explanations.")
     assert restored_memory.evidence_ids == result.memory.evidence_ids
 
     assert len(events) == 1
@@ -104,19 +96,11 @@ def test_phase5_storage_preserves_canonical_memory_and_event_history(
 
 
 def test_phase5_api_works_with_existing_memory_services(tmp_path):
-    memory_service, evidence_registry, orchestrator = (
-        build_test_dependencies(tmp_path)
-    )
+    memory_service, evidence_registry, orchestrator = build_test_dependencies(tmp_path)
 
-    app.dependency_overrides[get_memory_service] = (
-        lambda: memory_service
-    )
-    app.dependency_overrides[get_evidence_registry] = (
-        lambda: evidence_registry
-    )
-    app.dependency_overrides[get_memory_orchestrator] = (
-        lambda: orchestrator
-    )
+    app.dependency_overrides[get_memory_service] = lambda: memory_service
+    app.dependency_overrides[get_evidence_registry] = lambda: evidence_registry
+    app.dependency_overrides[get_memory_orchestrator] = lambda: orchestrator
 
     try:
         with TestClient(app) as client:
@@ -138,9 +122,7 @@ def test_phase5_api_works_with_existing_memory_services(tmp_path):
                 },
             )
 
-            assert create_response.status_code == 200, (
-                create_response.text
-            )
+            assert create_response.status_code == 200, create_response.text
 
             body = create_response.json()
 
@@ -150,16 +132,12 @@ def test_phase5_api_works_with_existing_memory_services(tmp_path):
 
             memory_id = body["memory"]["memory_id"]
 
-            get_response = client.get(
-                f"/v1/memories/{memory_id}"
-            )
+            get_response = client.get(f"/v1/memories/{memory_id}")
 
             assert get_response.status_code == 200
             assert get_response.json()["memory_id"] == memory_id
 
-            history_response = client.get(
-                f"/v1/memories/{memory_id}/history"
-            )
+            history_response = client.get(f"/v1/memories/{memory_id}/history")
 
             assert history_response.status_code == 200
             assert history_response.json()["count"] == 1
@@ -171,9 +149,7 @@ def test_phase5_api_works_with_existing_memory_services(tmp_path):
 def test_low_confidence_decision_does_not_mutate_canonical_state(
     tmp_path,
 ):
-    memory_service, _, orchestrator = build_test_dependencies(
-        tmp_path
-    )
+    memory_service, _, orchestrator = build_test_dependencies(tmp_path)
 
     result = orchestrator.process(
         "The user might prefer a different programming language.",

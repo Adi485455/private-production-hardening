@@ -71,6 +71,11 @@ def test_repository_crud_versioning_events_and_entities(repo):
     assert repo.get(mid).status == MemoryStatus.ARCHIVED
     assert len(repo.list_events_for_memory(mid)) == 3
 
-    ent = Entity(entity_id=EntityId.new(), name="ContractEntity", entity_type="project", scope="contract")
+    ent = Entity(
+        entity_id=EntityId.new(),
+        name="ContractEntity",
+        entity_type="project",
+        scope="contract",
+    )
     repo.upsert_entity(ent)
     assert len(repo.list_entities(scope="contract")) == 1

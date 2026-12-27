@@ -67,7 +67,10 @@ def test_live_gemini_and_groq_chat(tmp_path, monkeypatch):
             monkeypatch.setenv("MEMORY_CHAT_PROVIDER", "gemini")
             r1 = client.post(
                 "/v1/chat",
-                json={"message": "Project Atlas uses FalkorDB and Qdrant.", "scope": "live"},
+                json={
+                    "message": "Project Atlas uses FalkorDB and Qdrant.",
+                    "scope": "live",
+                },
             )
             assert r1.status_code == 200, r1.text
             assert r1.json()["provider"] == "gemini"
@@ -75,16 +78,25 @@ def test_live_gemini_and_groq_chat(tmp_path, monkeypatch):
 
             r2 = client.post(
                 "/v1/chat",
-                json={"message": "Which databases does Project Atlas use? Answer briefly.", "scope": "live"},
+                json={
+                    "message": "Which databases does Project Atlas use? Answer briefly.",
+                    "scope": "live",
+                },
             )
             assert r2.status_code == 200, r2.text
             assert len(r2.json()["used_memories"]) >= 1
-            assert "falkordb" in r2.json()["answer"].lower() or "qdrant" in r2.json()["answer"].lower()
+            assert (
+                "falkordb" in r2.json()["answer"].lower()
+                or "qdrant" in r2.json()["answer"].lower()
+            )
 
             monkeypatch.setenv("MEMORY_CHAT_PROVIDER", "groq")
             r3 = client.post(
                 "/v1/chat",
-                json={"message": "Which graph database does Project Atlas use? Answer briefly.", "scope": "live"},
+                json={
+                    "message": "Which graph database does Project Atlas use? Answer briefly.",
+                    "scope": "live",
+                },
             )
             assert r3.status_code == 200, r3.text
             assert r3.json()["provider"] == "groq"
@@ -100,7 +112,9 @@ def test_live_gemini_and_typesafe_jev():
         pytest.skip("GEMINI_API_KEY and TYPESAFE_API_KEY must be set in env/.env")
 
     cand = CandidateBuilder().build(
-        ExperienceIngestor().ingest("The user prefers Python and FastAPI for backend services.")
+        ExperienceIngestor().ingest(
+            "The user prefers Python and FastAPI for backend services."
+        )
     )
 
     gem_dec = GeminiJEVAdapter().evaluate(cand, ())

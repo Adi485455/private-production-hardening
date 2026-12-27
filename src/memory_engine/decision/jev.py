@@ -59,10 +59,7 @@ class JEVDecision:
         if not 0.0 <= self.confidence <= 1.0:
             raise ValueError("Decision confidence must be between 0 and 1")
 
-        if (
-            self.matched_memory_id is not None
-            and not self.matched_memory_id.strip()
-        ):
+        if self.matched_memory_id is not None and not self.matched_memory_id.strip():
             raise ValueError("Matched memory ID cannot be empty")
 
         if any(not memory_id.strip() for memory_id in self.target_memory_ids):
@@ -73,9 +70,7 @@ class JEVDecision:
             and self.target_memory_ids
             and self.matched_memory_id not in self.target_memory_ids
         ):
-            raise ValueError(
-                "Matched memory ID must be included in target memory IDs"
-            )
+            raise ValueError("Matched memory ID must be included in target memory IDs")
 
         # Avoid exposing mutable metadata owned by the caller.
         object.__setattr__(self, "metadata", dict(self.metadata or {}))
@@ -99,8 +94,31 @@ class JEV:
     def _tokens(text: str) -> set[str]:
         import re
 
-        ignored = {"the", "a", "an", "is", "are", "was", "were", "to", "of", "and", "for", "in", "on", "i", "my", "user", "that", "it"}
-        return {word for word in re.findall(r"[a-z0-9+#.]+", text.casefold()) if len(word) > 1 and word not in ignored}
+        ignored = {
+            "the",
+            "a",
+            "an",
+            "is",
+            "are",
+            "was",
+            "were",
+            "to",
+            "of",
+            "and",
+            "for",
+            "in",
+            "on",
+            "i",
+            "my",
+            "user",
+            "that",
+            "it",
+        }
+        return {
+            word
+            for word in re.findall(r"[a-z0-9+#.]+", text.casefold())
+            if len(word) > 1 and word not in ignored
+        }
 
     def evaluate(
         self,
@@ -142,9 +160,34 @@ class JEV:
             active.append(memory)
 
         candidate_tokens = self._tokens(candidate.content)
-        correction_markers = ("actually", "correction", "i meant", "to clarify", "updated to")
-        supersede_markers = ("now", "no longer", "instead", "switched to", "replaced", "currently", "moved to", "changed", "upgraded to", "finished")
-        contradiction_markers = (" not ", "don't", "doesn't", "never", "no longer", " hate ", " dislike ")
+        correction_markers = (
+            "actually",
+            "correction",
+            "i meant",
+            "to clarify",
+            "updated to",
+        )
+        supersede_markers = (
+            "now",
+            "no longer",
+            "instead",
+            "switched to",
+            "replaced",
+            "currently",
+            "moved to",
+            "changed",
+            "upgraded to",
+            "finished",
+        )
+        contradiction_markers = (
+            " not ",
+            "don't",
+            "doesn't",
+            "never",
+            "no longer",
+            " hate ",
+            " dislike ",
+        )
 
         ranked: list[tuple[float, Memory]] = []
         for memory in active:
@@ -161,24 +204,75 @@ class JEV:
             text = normalized_candidate
             explicit_correction = any(marker in text for marker in correction_markers)
             explicit_change = any(marker in text for marker in supersede_markers)
-            contradiction = any(marker in f" {text} " for marker in contradiction_markers)
+            contradiction = any(
+                marker in f" {text} " for marker in contradiction_markers
+            )
 
             if explicit_correction and score >= 0.20:
-                return JEVDecision(JEVAction.UPDATE, "The experience explicitly corrects an existing memory.", target_id, (target_id,), candidate.confidence, metadata={"rule": "explicit_correction"})
+                return JEVDecision(
+                    JEVAction.UPDATE,
+                    "The experience explicitly corrects an existing memory.",
+                    target_id,
+                    (target_id,),
+                    candidate.confidence,
+                    metadata={"rule": "explicit_correction"},
+                )
             if explicit_change and score >= 0.20:
-                return JEVDecision(JEVAction.SUPERSEDE, "The experience explicitly describes a change to an existing fact.", target_id, (target_id,), candidate.confidence, metadata={"rule": "explicit_temporal_change"})
+                return JEVDecision(
+                    JEVAction.SUPERSEDE,
+                    "The experience explicitly describes a change to an existing fact.",
+                    target_id,
+                    (target_id,),
+                    candidate.confidence,
+                    metadata={"rule": "explicit_temporal_change"},
+                )
             if contradiction and score >= 0.25:
-                return JEVDecision(JEVAction.CONFLICT, "The experience may contradict an existing memory; review is required.", target_id, (target_id,), candidate.confidence, True, {"rule": "possible_contradiction"})
-            if score >= 0.70 and len(candidate_tokens) > len(self._tokens(target.content)):
-                return JEVDecision(JEVAction.MERGE, "The experience adds detail to a closely matching memory.", target_id, (target_id,), candidate.confidence, metadata={"rule": "overlapping_detail"})
+                return JEVDecision(
+                    JEVAction.CONFLICT,
+                    "The experience may contradict an existing memory; review is required.",
+                    target_id,
+                    (target_id,),
+                    candidate.confidence,
+                    True,
+                    {"rule": "possible_contradiction"},
+                )
+            if score >= 0.70 and len(candidate_tokens) > len(
+                self._tokens(target.content)
+            ):
+                return JEVDecision(
+                    JEVAction.MERGE,
+                    "The experience adds detail to a closely matching memory.",
+                    target_id,
+                    (target_id,),
+                    candidate.confidence,
+                    metadata={"rule": "overlapping_detail"},
+                )
             if score >= 0.50:
-                return JEVDecision(JEVAction.REINFORCE, "The experience provides additional support for a closely related memory.", target_id, (target_id,), candidate.confidence, metadata={"rule": "related_support"})
+                return JEVDecision(
+                    JEVAction.REINFORCE,
+                    "The experience provides additional support for a closely related memory.",
+                    target_id,
+                    (target_id,),
+                    candidate.confidence,
+                    metadata={"rule": "related_support"},
+                )
 
         shared_entities = set(candidate.entity_ids)
-        related = [memory for memory in active if shared_entities.intersection(memory.entity_ids)]
+        related = [
+            memory
+            for memory in active
+            if shared_entities.intersection(memory.entity_ids)
+        ]
         if related:
             ids = tuple(str(memory.memory_id) for memory in related[:5])
-            return JEVDecision(JEVAction.CREATE_RELATION, "The candidate shares identified entities with existing memories.", ids[0], ids, candidate.confidence, metadata={"rule": "shared_entity_ids", "relation_type": "RELATED_TO"})
+            return JEVDecision(
+                JEVAction.CREATE_RELATION,
+                "The candidate shares identified entities with existing memories.",
+                ids[0],
+                ids,
+                candidate.confidence,
+                metadata={"rule": "shared_entity_ids", "relation_type": "RELATED_TO"},
+            )
 
         return JEVDecision(
             action=JEVAction.STORE,

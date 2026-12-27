@@ -19,10 +19,26 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from memory_engine.api.logging_config import redact_secrets
 
-REQUEST_ID_CTX: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="-")
-TENANT_ID_CTX: contextvars.ContextVar[str] = contextvars.ContextVar("tenant_id", default="-")
+REQUEST_ID_CTX: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "request_id", default="-"
+)
+TENANT_ID_CTX: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "tenant_id", default="-"
+)
 
-_HIST_BUCKETS: tuple[float, ...] = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
+_HIST_BUCKETS: tuple[float, ...] = (
+    0.005,
+    0.01,
+    0.025,
+    0.05,
+    0.1,
+    0.25,
+    0.5,
+    1.0,
+    2.5,
+    5.0,
+    10.0,
+)
 _SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
@@ -59,10 +75,14 @@ class MetricsRegistry:
 
     def __init__(self) -> None:
         self._lock = RLock()
-        self._counters: dict[tuple[str, tuple[tuple[str, str], ...]], float] = defaultdict(float)
+        self._counters: dict[tuple[str, tuple[tuple[str, str], ...]], float] = (
+            defaultdict(float)
+        )
         self._gauges: dict[tuple[str, tuple[tuple[str, str], ...]], float] = {}
         self._hist_counts: dict[tuple[str, tuple[tuple[str, str], ...]], list[int]] = {}
-        self._hist_sums: dict[tuple[str, tuple[tuple[str, str], ...]], float] = defaultdict(float)
+        self._hist_sums: dict[tuple[str, tuple[tuple[str, str], ...]], float] = (
+            defaultdict(float)
+        )
 
     def reset(self) -> None:
         with self._lock:
@@ -71,17 +91,23 @@ class MetricsRegistry:
             self._hist_counts.clear()
             self._hist_sums.clear()
 
-    def inc(self, name: str, labels: dict[str, str] | None = None, amount: float = 1.0) -> None:
+    def inc(
+        self, name: str, labels: dict[str, str] | None = None, amount: float = 1.0
+    ) -> None:
         key = (name, tuple(sorted((labels or {}).items())))
         with self._lock:
             self._counters[key] += amount
 
-    def set_gauge(self, name: str, value: float, labels: dict[str, str] | None = None) -> None:
+    def set_gauge(
+        self, name: str, value: float, labels: dict[str, str] | None = None
+    ) -> None:
         key = (name, tuple(sorted((labels or {}).items())))
         with self._lock:
             self._gauges[key] = float(value)
 
-    def observe(self, name: str, value: float, labels: dict[str, str] | None = None) -> None:
+    def observe(
+        self, name: str, value: float, labels: dict[str, str] | None = None
+    ) -> None:
         key = (name, tuple(sorted((labels or {}).items())))
         with self._lock:
             buckets = self._hist_counts.get(key)
@@ -121,10 +147,16 @@ class MetricsRegistry:
                     seen_types.add(name)
                 for idx, bound in enumerate(_HIST_BUCKETS):
                     b_labels = labels + (("le", str(bound)),)
-                    lines.append(f"{name}_bucket{self._fmt_labels(b_labels)} {buckets[idx]}")
+                    lines.append(
+                        f"{name}_bucket{self._fmt_labels(b_labels)} {buckets[idx]}"
+                    )
                 inf_labels = labels + (("le", "+Inf"),)
-                lines.append(f"{name}_bucket{self._fmt_labels(inf_labels)} {buckets[-1]}")
-                lines.append(f"{name}_sum{self._fmt_labels(labels)} {self._hist_sums[(name, labels)]:.6f}")
+                lines.append(
+                    f"{name}_bucket{self._fmt_labels(inf_labels)} {buckets[-1]}"
+                )
+                lines.append(
+                    f"{name}_sum{self._fmt_labels(labels)} {self._hist_sums[(name, labels)]:.6f}"
+                )
                 lines.append(f"{name}_count{self._fmt_labels(labels)} {buckets[-1]}")
         return "\n".join(lines) + ("\n" if lines else "")
 
@@ -171,8 +203,15 @@ class RequestObservabilityMiddleware(BaseHTTPMiddleware):
         except Exception:
             elapsed = time.perf_counter() - t0
             tmpl = route_template(request)
-            METRICS.inc("http_requests_total", {"method": request.method, "route": tmpl, "status": "500"})
-            METRICS.observe("http_request_duration_seconds", elapsed, {"method": request.method, "route": tmpl})
+            METRICS.inc(
+                "http_requests_total",
+                {"method": request.method, "route": tmpl, "status": "500"},
+            )
+            METRICS.observe(
+                "http_request_duration_seconds",
+                elapsed,
+                {"method": request.method, "route": tmpl},
+            )
             REQUEST_ID_CTX.reset(tok_req)
             TENANT_ID_CTX.reset(tok_ten)
             raise
@@ -183,8 +222,15 @@ class RequestObservabilityMiddleware(BaseHTTPMiddleware):
         TENANT_ID_CTX.set(tenant_id)
         response.headers["X-Request-ID"] = req_id
 
-        METRICS.inc("http_requests_total", {"method": request.method, "route": tmpl, "status": str(status_code)})
-        METRICS.observe("http_request_duration_seconds", elapsed, {"method": request.method, "route": tmpl})
+        METRICS.inc(
+            "http_requests_total",
+            {"method": request.method, "route": tmpl, "status": str(status_code)},
+        )
+        METRICS.observe(
+            "http_request_duration_seconds",
+            elapsed,
+            {"method": request.method, "route": tmpl},
+        )
         if status_code == 429:
             METRICS.inc("rate_limit_rejections_total", {"route": tmpl})
 

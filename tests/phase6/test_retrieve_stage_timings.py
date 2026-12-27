@@ -18,13 +18,23 @@ class _FakeVec:
     def __init__(self, mem_id: str) -> None:
         self._mid = mem_id
 
-    def search(self, query: str, *, scope: str, limit: int, score_threshold=None, tenant_id: str = "default"):
+    def search(
+        self,
+        query: str,
+        *,
+        scope: str,
+        limit: int,
+        score_threshold=None,
+        tenant_id: str = "default",
+    ):
         return [{"memory_id": self._mid, "score": 0.9}]
 
 
 def test_retrieve_emits_all_stage_timings(tmp_path: Path) -> None:
     repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
-    ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+    ev_reg = EvidenceRegistry(
+        tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
     ev = ev_reg.prepare(b"stage timing memory", source="test", tenant_id="t1")
     mem = svc.create(

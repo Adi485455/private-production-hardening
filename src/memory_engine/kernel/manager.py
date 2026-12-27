@@ -27,9 +27,7 @@ class MemoryManager:
         """Create a canonical memory."""
         with self._lock:
             if memory.memory_id in self._memories:
-                raise ValueError(
-                    f"Memory already exists: {memory.memory_id}"
-                )
+                raise ValueError(f"Memory already exists: {memory.memory_id}")
 
             self._memories[memory.memory_id] = memory
             self._emit(MemoryEventType.MEMORY_CREATED, memory)
@@ -74,35 +72,17 @@ class MemoryManager:
             )
 
             if current.status != MemoryStatus.ACTIVE:
-                raise ValueError(
-                    "Only active memories can be updated"
-                )
+                raise ValueError("Only active memories can be updated")
 
             updated = replace(
                 current,
-                content=(
-                    current.content if content is None else content
-                ),
+                content=(current.content if content is None else content),
                 evidence_ids=(
-                    current.evidence_ids
-                    if evidence_ids is None
-                    else evidence_ids
+                    current.evidence_ids if evidence_ids is None else evidence_ids
                 ),
-                importance=(
-                    current.importance
-                    if importance is None
-                    else importance
-                ),
-                confidence=(
-                    current.confidence
-                    if confidence is None
-                    else confidence
-                ),
-                metadata=(
-                    current.metadata
-                    if metadata is None
-                    else metadata
-                ),
+                importance=(current.importance if importance is None else importance),
+                confidence=(current.confidence if confidence is None else confidence),
+                metadata=(current.metadata if metadata is None else metadata),
                 version=next_version(current.version),
                 updated_at=utc_now(),
             )

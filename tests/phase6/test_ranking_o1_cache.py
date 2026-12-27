@@ -12,9 +12,13 @@ from memory_engine.storage.persistent_memory_service import PersistentMemoryServ
 from memory_engine.storage.sqlite_memory_repository import SQLiteMemoryRepository
 
 
-def test_scope_len_cache_stays_o1_and_invalidates_on_create_and_erase(tmp_path: Path, monkeypatch) -> None:
+def test_scope_len_cache_stays_o1_and_invalidates_on_create_and_erase(
+    tmp_path: Path, monkeypatch
+) -> None:
     repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
-    ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+    ev_reg = EvidenceRegistry(
+        tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
 
     calls = 0

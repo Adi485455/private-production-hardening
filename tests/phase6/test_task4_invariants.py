@@ -61,7 +61,9 @@ def test_pending_hashes_json_cleared_on_erasure_completion(tmp_path: Path) -> No
 def test_pii_redaction_covers_create_superseding(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("MEMORY_PII_REDACTION_ENABLED", "true")
     repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
-    ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+    ev_reg = EvidenceRegistry(
+        tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
 
     ev1 = ev_reg.prepare(b"contact a@example.com", source="test", tenant_id="t1")
@@ -78,7 +80,9 @@ def test_pii_redaction_covers_create_superseding(tmp_path: Path, monkeypatch) ->
     )
     assert "a@example.com" not in m1.content
 
-    ev2 = ev_reg.prepare(b"contact b@example.com instead", source="test", tenant_id="t1")
+    ev2 = ev_reg.prepare(
+        b"contact b@example.com instead", source="test", tenant_id="t1"
+    )
     m2 = svc.create_superseding(
         Memory(
             memory_id=MemoryId.new(),

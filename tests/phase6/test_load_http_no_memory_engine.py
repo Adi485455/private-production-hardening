@@ -44,7 +44,9 @@ def test_run_benchmark_help_does_not_import_memory_engine() -> None:
         "sys.argv = ['run_benchmark.py', '--help']; "
         "runpy.run_module('tests.load.run_benchmark', run_name='__main__')"
     )
-    proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=30)
+    proc = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=30
+    )
     assert proc.returncode == 0, f"STDERR:\n{proc.stderr}\nSTDOUT:\n{proc.stdout}"
     assert "--url" in proc.stdout
 
@@ -56,7 +58,9 @@ def test_run_benchmark_http_mode_does_not_import_memory_engine(tmp_path: Path) -
     t.start()
     try:
         keys_file = tmp_path / "keys.json"
-        keys_file.write_text(json.dumps([{"tenant_id": "t1", "api_key": "dummy"}]), encoding="utf-8")
+        keys_file.write_text(
+            json.dumps([{"tenant_id": "t1", "api_key": "dummy"}]), encoding="utf-8"
+        )
         script = (
             "import sys; "
             "sys.modules['memory_engine'] = None; "
@@ -68,7 +72,9 @@ def test_run_benchmark_http_mode_does_not_import_memory_engine(tmp_path: Path) -
             "assert res['summary']['total_requests'] > 0; "
             "print('OK', res['summary']['total_requests'])"
         )
-        proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=30)
+        proc = subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True, timeout=30
+        )
         assert proc.returncode == 0, f"STDERR:\n{proc.stderr}\nSTDOUT:\n{proc.stdout}"
         assert proc.stdout.strip().startswith("OK ")
     finally:

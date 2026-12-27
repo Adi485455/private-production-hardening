@@ -13,12 +13,16 @@ from memory_engine.storage import (
 )
 
 
-def test_http_hardening_headers_size_limit_prod_docs_and_trusted_proxies(tmp_path, monkeypatch):
+def test_http_hardening_headers_size_limit_prod_docs_and_trusted_proxies(
+    tmp_path, monkeypatch
+):
     get_rate_limiter().reset()
     root = tmp_path / "http_hard"
     repo = SQLiteMemoryRepository(root / "memories.sqlite3")
     service = PersistentMemoryService(repo)
-    ev = EvidenceRegistry(root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo
+    )
     app.dependency_overrides[get_memory_service] = lambda: service
     app.dependency_overrides[get_evidence_registry] = lambda: ev
 
@@ -35,7 +39,9 @@ def test_http_hardening_headers_size_limit_prod_docs_and_trusted_proxies(tmp_pat
 
             # 2. Request body size cap -> 413
             monkeypatch.setenv("MEMORY_MAX_REQUEST_BYTES", "1024")
-            big = client.post("/v1/memories", json={"content": "x" * 2048, "source": "s"})
+            big = client.post(
+                "/v1/memories", json={"content": "x" * 2048, "source": "s"}
+            )
             assert big.status_code == 413
 
             # 3. Production mode disables /docs and /openapi.json
@@ -47,21 +53,37 @@ def test_http_hardening_headers_size_limit_prod_docs_and_trusted_proxies(tmp_pat
             get_rate_limiter().reset()
             monkeypatch.setenv("MEMORY_RATE_LIMIT_REQUESTS", "1")
             monkeypatch.setenv("MEMORY_RATE_LIMIT_WINDOW_SECONDS", "60")
-            assert client.get("/v1/memories", headers={"X-Forwarded-For": "1.1.1.1"}).status_code == 200
+            assert (
+                client.get(
+                    "/v1/memories", headers={"X-Forwarded-For": "1.1.1.1"}
+                ).status_code
+                == 200
+            )
             # Even with a different spoofed X-Forwarded-For, direct IP 'testclient' is rate-limited
-            assert client.get("/v1/memories", headers={"X-Forwarded-For": "2.2.2.2"}).status_code == 429
+            assert (
+                client.get(
+                    "/v1/memories", headers={"X-Forwarded-For": "2.2.2.2"}
+                ).status_code
+                == 429
+            )
 
             # 5. Trusted proxy picks rightmost untrusted hop, ignoring spoofed leftmost IPs
             get_rate_limiter().reset()
             monkeypatch.setenv("MEMORY_TRUSTED_PROXIES", "testclient,10.0.0.1")
-            assert client.get(
-                "/v1/memories",
-                headers={"X-Forwarded-For": "9.9.9.9, 198.51.100.5, 10.0.0.1"},
-            ).status_code == 200
-            assert client.get(
-                "/v1/memories",
-                headers={"X-Forwarded-For": "8.8.8.8, 198.51.100.5, 10.0.0.1"},
-            ).status_code == 429
+            assert (
+                client.get(
+                    "/v1/memories",
+                    headers={"X-Forwarded-For": "9.9.9.9, 198.51.100.5, 10.0.0.1"},
+                ).status_code
+                == 200
+            )
+            assert (
+                client.get(
+                    "/v1/memories",
+                    headers={"X-Forwarded-For": "8.8.8.8, 198.51.100.5, 10.0.0.1"},
+                ).status_code
+                == 429
+            )
     finally:
         app.dependency_overrides.clear()
         get_rate_limiter().reset()

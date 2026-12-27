@@ -31,7 +31,9 @@ from memory_engine.storage.persistent_memory_service import PersistentMemoryServ
 from memory_engine.storage.sqlite_memory_repository import SQLiteMemoryRepository
 
 
-def test_real_conditions_increment_every_operational_metric(tmp_path: Path, monkeypatch) -> None:
+def test_real_conditions_increment_every_operational_metric(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.setenv("MEMORY_METRICS_TOKEN", "real-metrics-tok")
     monkeypatch.delenv("MEMORY_API_KEYS", raising=False)
     monkeypatch.setenv("MEMORY_TENANT_MAX_MEMORIES", "1")
@@ -40,7 +42,9 @@ def test_real_conditions_increment_every_operational_metric(tmp_path: Path, monk
     METRICS.reset()
 
     repo = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
-    ev = EvidenceRegistry(tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
 
     # 1. Qdrant down -> retrieval_mode_total{mode="lexical"} + retrieval_degraded_total
@@ -48,11 +52,15 @@ def test_real_conditions_increment_every_operational_metric(tmp_path: Path, monk
         def search(self, query: str, **kwargs):
             raise ConnectionError("Qdrant down")
 
-    eng = RetrievalEngine(memory_service=svc, evidence_registry=ev, vector_index=_BrokenVec())
+    eng = RetrievalEngine(
+        memory_service=svc, evidence_registry=ev, vector_index=_BrokenVec()
+    )
     eng.retrieve("metrics test", scope="user", tenant_id="default")
 
     # 2. Circuit breaker open -> circuit_breaker_state_changes_total
-    cb = CircuitBreaker("test_metric_cb", failure_threshold=1, recovery_timeout_seconds=10.0)
+    cb = CircuitBreaker(
+        "test_metric_cb", failure_threshold=1, recovery_timeout_seconds=10.0
+    )
     cb.record_failure()
 
     # 3. JEV fallback -> jev_fallback_total
@@ -66,10 +74,15 @@ def test_real_conditions_increment_every_operational_metric(tmp_path: Path, monk
     assert claimed is not None
     old_ts = (datetime.now(UTC) - timedelta(seconds=120)).isoformat()
     with dq._connect() as conn:
-        row = conn.execute("SELECT record_json FROM dream_jobs WHERE job_id = ?", (claimed.job_id,)).fetchone()
+        row = conn.execute(
+            "SELECT record_json FROM dream_jobs WHERE job_id = ?", (claimed.job_id,)
+        ).fetchone()
         data = json.loads(row["record_json"])
         data["started_at"] = old_ts
-        conn.execute("UPDATE dream_jobs SET record_json = ? WHERE job_id = ?", (json.dumps(data), claimed.job_id))
+        conn.execute(
+            "UPDATE dream_jobs SET record_json = ? WHERE job_id = ?",
+            (json.dumps(data), claimed.job_id),
+        )
     assert dq.reap_stuck_jobs(lease_timeout_seconds=30.0, max_attempts=3) == 1
 
     # 5. Unfinished erasure -> erasure_jobs_in_progress > 0
@@ -90,7 +103,10 @@ def test_real_conditions_increment_every_operational_metric(tmp_path: Path, monk
         client = TestClient(app)
 
         # 6. Quota exceeded -> quota_rejections_total
-        r_quota = client.post("/v1/memories", json={"content": "over quota", "source": "t", "scope": "user"})
+        r_quota = client.post(
+            "/v1/memories",
+            json={"content": "over quota", "source": "t", "scope": "user"},
+        )
         assert r_quota.status_code == 429
 
         # 7. DB locked -> db_busy_total
@@ -98,7 +114,9 @@ def test_real_conditions_increment_every_operational_metric(tmp_path: Path, monk
             raise sqlite3.OperationalError("database is locked")
 
         monkeypatch.setattr(repo, "create", _locked)
-        r_busy = client.post("/v1/memories", json={"content": "locked", "source": "t", "scope": "user"})
+        r_busy = client.post(
+            "/v1/memories", json={"content": "locked", "source": "t", "scope": "user"}
+        )
         assert r_busy.status_code == 503
         monkeypatch.undo()
         monkeypatch.setenv("MEMORY_METRICS_TOKEN", "real-metrics-tok")
@@ -112,7 +130,28 @@ def test_real_conditions_increment_every_operational_metric(tmp_path: Path, monk
         monkeypatch.setitem(
             __import__("sys").modules,
             "google.genai",
-            type("M", (), {"Client": lambda **kw: type("C", (), {"models": type("Models", (), {"generate_content": lambda *a, **k: (_ for _ in ()).throw(RuntimeError("HTTP 503"))})()})(), "types": type("T", (), {"GenerateContentConfig": lambda **kw: kw})}),
+            type(
+                "M",
+                (),
+                {
+                    "Client": lambda **kw: type(
+                        "C",
+                        (),
+                        {
+                            "models": type(
+                                "Models",
+                                (),
+                                {
+                                    "generate_content": lambda *a, **k: (
+                                        _ for _ in ()
+                                    ).throw(RuntimeError("HTTP 503"))
+                                },
+                            )()
+                        },
+                    )(),
+                    "types": type("T", (), {"GenerateContentConfig": lambda **kw: kw}),
+                },
+            ),
         )
         try:
             provider.generate(system_prompt="s", user_prompt="u")
@@ -128,11 +167,13 @@ def test_real_conditions_increment_every_operational_metric(tmp_path: Path, monk
             'circuit_breaker_state_changes_total{breaker="test_metric_cb",state="open"} 1.0',
             'jev_fallback_total{provider="gemini"} 1.0',
             "dream_lease_reclaims_total 1.0",
-            "quota_rejections_total{kind=\"max_memories\"} 1.0",
+            'quota_rejections_total{kind="max_memories"} 1.0',
             'db_busy_total{component="sqlite"} 1.0',
             'llm_errors_total{provider="gemini"} 1.0',
             "erasure_jobs_in_progress 1.0",
         ):
-            assert expected in body, f"Missing expected real metric line: {expected}\nActual:\n{body}"
+            assert expected in body, (
+                f"Missing expected real metric line: {expected}\nActual:\n{body}"
+            )
     finally:
         app.dependency_overrides.clear()

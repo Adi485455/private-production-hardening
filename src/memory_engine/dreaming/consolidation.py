@@ -19,9 +19,7 @@ class ConsolidationResult:
     def requires_review(self) -> tuple[JEVDecision, ...]:
         """Return decisions requiring review."""
         return tuple(
-            decision
-            for decision in self.decisions
-            if decision.requires_review
+            decision for decision in self.decisions if decision.requires_review
         )
 
     @property
@@ -31,7 +29,8 @@ class ConsolidationResult:
             decision
             for decision in self.decisions
             if not decision.requires_review
-            and decision.action in {
+            and decision.action
+            in {
                 JEVAction.IGNORE,
                 JEVAction.CREATE_RELATION,
             }
@@ -63,9 +62,7 @@ class ConsolidationDecisionEngine:
                 raise ValueError(f"{name} must be between 0 and 1")
 
         self.minimum_duplicate_similarity = minimum_duplicate_similarity
-        self.minimum_relationship_confidence = (
-            minimum_relationship_confidence
-        )
+        self.minimum_relationship_confidence = minimum_relationship_confidence
         self.minimum_conflict_confidence = minimum_conflict_confidence
 
     def evaluate(
@@ -137,10 +134,7 @@ class ConsolidationDecisionEngine:
                 candidate.second_memory_id,
             )
 
-            if (
-                candidate.confidence
-                >= self.minimum_relationship_confidence
-            ):
+            if candidate.confidence >= self.minimum_relationship_confidence:
                 decisions.append(
                     JEVDecision(
                         action=JEVAction.CREATE_RELATION,
@@ -161,7 +155,8 @@ class ConsolidationDecisionEngine:
                             "relation_type": candidate.relation_type,
                             "discovery_reason": candidate.reason,
                             "mutation_applied": False,
-                            "auto_persistable": candidate.relation_type == "shares_entity",
+                            "auto_persistable": candidate.relation_type
+                            == "shares_entity",
                         },
                     )
                 )
@@ -170,8 +165,7 @@ class ConsolidationDecisionEngine:
                     JEVDecision(
                         action=JEVAction.UNCERTAIN,
                         reason=(
-                            "Relationship confidence is below the "
-                            "configured threshold."
+                            "Relationship confidence is below the configured threshold."
                         ),
                         target_memory_ids=targets,
                         confidence=candidate.confidence,

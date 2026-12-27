@@ -63,7 +63,9 @@ class ApiKeyStore:
 
     def _ensure_conn(self) -> sqlite3.Connection:
         if self._conn is None:
-            conn = sqlite3.connect(self.database_path, timeout=10.0, check_same_thread=False)
+            conn = sqlite3.connect(
+                self.database_path, timeout=10.0, check_same_thread=False
+            )
             conn.row_factory = sqlite3.Row
             apply_sqlite_pragmas(conn)
             self._conn = conn
@@ -101,9 +103,13 @@ class ApiKeyStore:
         name: str,
         scopes: tuple[str, ...] | list[str] = ("read", "write"),
     ) -> tuple[str, str]:
-        cleaned_scopes = tuple(dict.fromkeys(s.strip().lower() for s in scopes if s.strip()))
+        cleaned_scopes = tuple(
+            dict.fromkeys(s.strip().lower() for s in scopes if s.strip())
+        )
         if not cleaned_scopes or any(s not in VALID_SCOPES for s in cleaned_scopes):
-            raise ValueError(f"Invalid scopes {scopes!r}; allowed: {sorted(VALID_SCOPES)}")
+            raise ValueError(
+                f"Invalid scopes {scopes!r}; allowed: {sorted(VALID_SCOPES)}"
+            )
         if not tenant_id.strip() or not name.strip():
             raise ValueError("tenant_id and name must be non-empty")
         cleaned_tenant = validate_tenant_id(tenant_id.strip())
@@ -120,7 +126,15 @@ class ApiKeyStore:
                 INSERT INTO api_keys(key_id, tenant_id, name, salt, key_hash, scopes_json, created_at, revoked_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
                 """,
-                (key_id, cleaned_tenant, name.strip(), salt_hex, key_hash, json.dumps(list(cleaned_scopes)), now_iso),
+                (
+                    key_id,
+                    cleaned_tenant,
+                    name.strip(),
+                    salt_hex,
+                    key_hash,
+                    json.dumps(list(cleaned_scopes)),
+                    now_iso,
+                ),
             )
             conn.commit()
 

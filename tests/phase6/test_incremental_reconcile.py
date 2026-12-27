@@ -51,7 +51,15 @@ class _TrackingIndex:
     def list_memory_signatures(self) -> dict[str, tuple[int, str, str]]:
         return dict(self.sigs)
 
-    def search(self, query: str, *, scope: str, limit: int, score_threshold=None, tenant_id: str = "default"):
+    def search(
+        self,
+        query: str,
+        *,
+        scope: str,
+        limit: int,
+        score_threshold=None,
+        tenant_id: str = "default",
+    ):
         return [{"memory_id": mid, "score": 0.99} for mid in self.stale_search_ids]
 
     def expand_from_memories(self, memory_ids, *, scope: str, limit: int):
@@ -61,9 +69,13 @@ class _TrackingIndex:
         return None
 
 
-def test_reconcile_skips_unchanged_repairs_stale_and_prunes_orphans(tmp_path: Path) -> None:
+def test_reconcile_skips_unchanged_repairs_stale_and_prunes_orphans(
+    tmp_path: Path,
+) -> None:
     repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
-    ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+    ev_reg = EvidenceRegistry(
+        tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
     vec = _TrackingIndex()
     graph = _TrackingIndex()
@@ -101,7 +113,11 @@ def test_reconcile_skips_unchanged_repairs_stale_and_prunes_orphans(tmp_path: Pa
     assert graph.upsert_calls == []
 
     # 3. Stale CONTENT/REDACTION with same ID and version MUST be repaired (fails on 8c8d53e)
-    vec.sigs[mid] = (mem.version, mem.status.value, hashlib.sha256(b"UNREDACTED_OLD").hexdigest())
+    vec.sigs[mid] = (
+        mem.version,
+        mem.status.value,
+        hashlib.sha256(b"UNREDACTED_OLD").hexdigest(),
+    )
     r_content = sync.reconcile()
     assert r_content.total == 1
     assert vec.upsert_calls == [mid]
@@ -132,9 +148,13 @@ def test_reconcile_skips_unchanged_repairs_stale_and_prunes_orphans(tmp_path: Pa
     assert vec.upsert_calls == [mid]
 
 
-def test_retrieve_never_returns_superseded_archived_or_erased_when_index_is_stale(tmp_path: Path) -> None:
+def test_retrieve_never_returns_superseded_archived_or_erased_when_index_is_stale(
+    tmp_path: Path,
+) -> None:
     repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
-    ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+    ev_reg = EvidenceRegistry(
+        tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
     vec = _TrackingIndex()
     graph = _TrackingIndex()
@@ -163,8 +183,18 @@ def test_retrieve_never_returns_superseded_archived_or_erased_when_index_is_stal
     svc.erase_memory(m_ers.memory_id, tenant_id="t1")
 
     # Simulate stale vector index returning ALL 4 IDs including superseded/archived/erased
-    vec.stale_search_ids = [str(m_sup.memory_id), str(m_arc.memory_id), str(m_ers.memory_id), str(m_ok.memory_id)]
-    engine = RetrievalEngine(memory_service=svc, evidence_registry=ev_reg, vector_index=vec, graph_index=graph)
+    vec.stale_search_ids = [
+        str(m_sup.memory_id),
+        str(m_arc.memory_id),
+        str(m_ers.memory_id),
+        str(m_ok.memory_id),
+    ]
+    engine = RetrievalEngine(
+        memory_service=svc,
+        evidence_registry=ev_reg,
+        vector_index=vec,
+        graph_index=graph,
+    )
     res = engine.retrieve("fact", scope="user", limit=10, tenant_id="t1")
     returned_ids = {str(item.memory.memory_id) for item in res.items}
     assert returned_ids == {str(m_ok.memory_id)}

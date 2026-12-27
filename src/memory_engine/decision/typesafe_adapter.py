@@ -27,7 +27,12 @@ TypeSafeClient: Any = None
 
 def _import_typesafe_sdk():
     global Choice, Noul, Score, TypeSafeClient
-    if TypeSafeClient is not None and Choice is not None and Noul is not None and Score is not None:
+    if (
+        TypeSafeClient is not None
+        and Choice is not None
+        and Noul is not None
+        and Score is not None
+    ):
         return Choice, Noul, Score, TypeSafeClient
     try:
         from typesafe_sdk import Choice as _Choice
@@ -163,7 +168,9 @@ class TypeSafeJEVAdapter:
                 pass
             return JEV().evaluate(candidate, existing_memories)
         except Exception as exc:
-            status_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+            status_code = getattr(exc, "status_code", None) or getattr(
+                exc, "code", None
+            )
             exc_name = type(exc).__name__.lower()
             is_auth_err = (
                 status_code in (401, 403)
@@ -177,7 +184,8 @@ class TypeSafeJEVAdapter:
                 import logging
 
                 logging.getLogger(__name__).warning(
-                    "TypeSafe JEV falling back to deterministic JEV (%s)", type(exc).__name__
+                    "TypeSafe JEV falling back to deterministic JEV (%s)",
+                    type(exc).__name__,
                 )
                 try:
                     from memory_engine.api.observability import METRICS
@@ -216,18 +224,15 @@ class TypeSafeJEVAdapter:
         if not 0.0 <= review_probability <= 1.0:
             review_probability = 1.0
 
-        requires_review = (
-            review_probability >= 0.5
-            or action in {
-                JEVAction.UPDATE,
-                JEVAction.MERGE,
-                JEVAction.SUPERSEDE,
-                JEVAction.CONFLICT,
-                JEVAction.CREATE_RELATION,
-                JEVAction.ESCALATE,
-                JEVAction.UNCERTAIN,
-            }
-        )
+        requires_review = review_probability >= 0.5 or action in {
+            JEVAction.UPDATE,
+            JEVAction.MERGE,
+            JEVAction.SUPERSEDE,
+            JEVAction.CONFLICT,
+            JEVAction.CREATE_RELATION,
+            JEVAction.ESCALATE,
+            JEVAction.UNCERTAIN,
+        }
 
         # The provider classifies the action but does not supply a separately
         # validated target-selection contract. Do not invent target IDs.

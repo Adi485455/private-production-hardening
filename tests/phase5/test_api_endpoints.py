@@ -22,9 +22,7 @@ def client(tmp_path):
     data_dir = tmp_path / "memory_data"
     data_dir.mkdir()
 
-    repository = SQLiteMemoryRepository(
-        data_dir / "memories.sqlite3"
-    )
+    repository = SQLiteMemoryRepository(data_dir / "memories.sqlite3")
     memory_service = PersistentMemoryService(repository)
 
     evidence_registry = EvidenceRegistry(
@@ -32,12 +30,8 @@ def client(tmp_path):
         ObjectStore(data_dir / "objects"),
     )
 
-    app.dependency_overrides[get_memory_service] = (
-        lambda: memory_service
-    )
-    app.dependency_overrides[get_evidence_registry] = (
-        lambda: evidence_registry
-    )
+    app.dependency_overrides[get_memory_service] = lambda: memory_service
+    app.dependency_overrides[get_evidence_registry] = lambda: evidence_registry
 
     with TestClient(app) as test_client:
         yield test_client
@@ -84,9 +78,7 @@ def test_create_and_get_memory(client):
     assert created["version"] == 1
     assert len(created["evidence_ids"]) == 1
 
-    response = client.get(
-        f"/v1/memories/{created['memory_id']}"
-    )
+    response = client.get(f"/v1/memories/{created['memory_id']}")
 
     assert response.status_code == 200
     assert response.json()["memory_id"] == created["memory_id"]
@@ -135,9 +127,7 @@ def test_get_memory_returns_404_for_missing_id(client):
 def test_memory_history_contains_creation_event(client):
     created = create_memory(client)
 
-    response = client.get(
-        f"/v1/memories/{created['memory_id']}/history"
-    )
+    response = client.get(f"/v1/memories/{created['memory_id']}/history")
 
     assert response.status_code == 200, response.text
 

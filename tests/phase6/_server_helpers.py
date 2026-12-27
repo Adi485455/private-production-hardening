@@ -37,7 +37,9 @@ def wait_for_server_health(
                 f"STDOUT:\n{out}\nSTDERR:\n{err}"
             )
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=2) as resp:
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}{path}", timeout=2
+            ) as resp:
                 if resp.status == 200:
                     return
         except Exception:

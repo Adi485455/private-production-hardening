@@ -37,7 +37,9 @@ def test_configured_retention_policy_validation(monkeypatch) -> None:
     assert policy.evidence_ttl_days == 90
 
 
-def test_retention_dry_run_and_apply_preserves_history(tmp_path: Path, monkeypatch) -> None:
+def test_retention_dry_run_and_apply_preserves_history(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.setenv("MEMORY_KEY_PEPPER", "test-pepper-at-least-16-chars")
     monkeypatch.delenv("MEMORY_API_KEYS", raising=False)
     get_rate_limiter().reset()
@@ -112,7 +114,9 @@ def test_retention_dry_run_and_apply_preserves_history(tmp_path: Path, monkeypat
 
     # Apply via API endpoint as tenant_admin
     key_store = ApiKeyStore(db_path)
-    _, ta_admin = key_store.create_key(tenant_id="tenant_a", name="ta-admin", scopes=["tenant_admin"])
+    _, ta_admin = key_store.create_key(
+        tenant_id="tenant_a", name="ta-admin", scopes=["tenant_admin"]
+    )
     app.dependency_overrides[get_memory_service] = lambda: svc
     try:
         client = TestClient(app)
@@ -126,7 +130,12 @@ def test_retention_dry_run_and_apply_preserves_history(tmp_path: Path, monkeypat
 
         r_apply = client.post(
             "/v1/admin/retention/run",
-            json={"tenant_id": "tenant_a", "dry_run": False, "max_age_days": 30, "min_importance": 0.3},
+            json={
+                "tenant_id": "tenant_a",
+                "dry_run": False,
+                "max_age_days": 30,
+                "min_importance": 0.3,
+            },
             headers={"X-API-Key": ta_admin},
         )
         assert r_apply.status_code == 200
@@ -141,7 +150,9 @@ def test_retention_dry_run_and_apply_preserves_history(tmp_path: Path, monkeypat
     assert repo.get(other_mem.memory_id).status == MemoryStatus.ACTIVE
 
 
-def test_retention_hard_delete_uses_erasure_path_and_retrieval_handles_missing_evidence(tmp_path: Path) -> None:
+def test_retention_hard_delete_uses_erasure_path_and_retrieval_handles_missing_evidence(
+    tmp_path: Path,
+) -> None:
     from memory_engine.retrieval import RetrievalEngine
     from memory_engine.storage.evidence_registry import EvidenceRegistry
     from memory_engine.storage.object_store import ObjectStore
@@ -181,7 +192,9 @@ def test_retention_hard_delete_uses_erasure_path_and_retrieval_handles_missing_e
     )
 
     policy = RetentionPolicy(hard_delete_after_days=90)
-    report = run_retention_pass(svc, policy, tenant_id="tenant_r", dry_run=False, now=now, object_store=obj)
+    report = run_retention_pass(
+        svc, policy, tenant_id="tenant_r", dry_run=False, now=now, object_store=obj
+    )
     assert report.hard_deleted_count == 1
     assert repo.list_memories(tenant_id="tenant_r") == (missing_ev_mem,)
     tombstones = repo.list_erasure_tombstones(tenant_id="tenant_r")

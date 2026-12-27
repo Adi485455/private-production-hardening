@@ -30,14 +30,18 @@ def test_sanitize_request_id_accepts_valid_and_regenerates_invalid() -> None:
         assert re.fullmatch(r"[0-9a-f]{32}", got)
 
 
-def test_alerts_and_grafana_metrics_are_all_emitted_and_labels_bounded(tmp_path: Path, monkeypatch) -> None:
+def test_alerts_and_grafana_metrics_are_all_emitted_and_labels_bounded(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.setenv("MEMORY_METRICS_TOKEN", "gap-metrics-token")
     monkeypatch.delenv("MEMORY_API_KEYS", raising=False)
     get_rate_limiter().reset()
     METRICS.reset()
 
     repo = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
-    ev = EvidenceRegistry(tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
     app.dependency_overrides[get_memory_service] = lambda: svc
     app.dependency_overrides[get_evidence_registry] = lambda: ev
@@ -46,7 +50,11 @@ def test_alerts_and_grafana_metrics_are_all_emitted_and_labels_bounded(tmp_path:
         # Run a request flow with a valid and invalid X-Request-ID
         r1 = client.post(
             "/v1/memories",
-            json={"content": "CANARY_METRIC_LEAK_CHECK", "source": "chat", "scope": "user"},
+            json={
+                "content": "CANARY_METRIC_LEAK_CHECK",
+                "source": "chat",
+                "scope": "user",
+            },
             headers={"X-Request-ID": "valid-id.1"},
         )
         assert r1.status_code == 201
@@ -58,11 +66,15 @@ def test_alerts_and_grafana_metrics_are_all_emitted_and_labels_bounded(tmp_path:
 
         # Hit 404 and malformed paths containing UUIDs/tenant ids -> must collapse to "unmatched"
         fake_uuid = "550e8400-e29b-41d4-a716-446655440000"
-        assert client.get(f"/v1/unknown/{fake_uuid}/tenant-secret-xyz").status_code == 404
+        assert (
+            client.get(f"/v1/unknown/{fake_uuid}/tenant-secret-xyz").status_code == 404
+        )
         assert client.get(f"/malformed-{fake_uuid}").status_code == 404
 
         # Invalid metrics token rejected (403 when auth off, 401 when auth on)
-        assert client.get("/metrics", headers={"X-Metrics-Token": "wrong"}).status_code in {401, 403}
+        assert client.get(
+            "/metrics", headers={"X-Metrics-Token": "wrong"}
+        ).status_code in {401, 403}
 
         # Trigger real metrics so no placeholder zero-init is required
         from memory_engine.decision.gemini_adapter import GeminiJEVAdapter
@@ -70,8 +82,12 @@ def test_alerts_and_grafana_metrics_are_all_emitted_and_labels_bounded(tmp_path:
         from memory_engine.formation.ingestion import ExperienceIngestor
         from memory_engine.resilience import CircuitBreaker
 
-        CircuitBreaker("integrity_cb", failure_threshold=1, recovery_timeout_seconds=10.0).record_failure()
-        GeminiJEVAdapter(api_key="").evaluate(CandidateBuilder().build(ExperienceIngestor().ingest("hi")), ())
+        CircuitBreaker(
+            "integrity_cb", failure_threshold=1, recovery_timeout_seconds=10.0
+        ).record_failure()
+        GeminiJEVAdapter(api_key="").evaluate(
+            CandidateBuilder().build(ExperienceIngestor().ingest("hi")), ()
+        )
         METRICS.inc("db_busy_total", {"component": "sqlite"})
         METRICS.inc("quota_rejections_total", {"kind": "max_memories"})
         METRICS.inc("retrieval_mode_total", {"mode": "hybrid"})
@@ -102,7 +118,9 @@ def test_alerts_and_grafana_metrics_are_all_emitted_and_labels_bounded(tmp_path:
         }
         root = Path(__file__).resolve().parents[2]
         alerts_text = (root / "monitoring" / "alerts.yml").read_text(encoding="utf-8")
-        dash_text = (root / "monitoring" / "grafana-dashboard.json").read_text(encoding="utf-8")
+        dash_text = (root / "monitoring" / "grafana-dashboard.json").read_text(
+            encoding="utf-8"
+        )
         for metric in expected_metrics:
             assert metric in body, f"Metric {metric!r} missing from /metrics output"
             assert metric in alerts_text or metric in dash_text
@@ -113,8 +131,16 @@ def test_alerts_and_grafana_metrics_are_all_emitted_and_labels_bounded(tmp_path:
 def test_tombstone_log_hash_chain_and_tamper_detection(tmp_path: Path) -> None:
     log_path = tmp_path / "tombstones.jsonl"
     tl = TombstoneLog(log_path)
-    e1 = tl.append(tombstone_id="ts_1", scope_type="memory", target_id="m1", target_tenant_id="t1")
-    e2 = tl.append(tombstone_id="ts_2", scope_type="tenant", target_id="t2", target_tenant_id="t2", reason="retention")
+    e1 = tl.append(
+        tombstone_id="ts_1", scope_type="memory", target_id="m1", target_tenant_id="t1"
+    )
+    e2 = tl.append(
+        tombstone_id="ts_2",
+        scope_type="tenant",
+        target_id="t2",
+        target_tenant_id="t2",
+        reason="retention",
+    )
     assert e2["prev_hash"] == e1["entry_hash"]
     assert tl.verify_chain() is True
     assert tl.current_position()["count"] == 2
@@ -128,7 +154,9 @@ def test_tombstone_log_hash_chain_and_tamper_detection(tmp_path: Path) -> None:
     assert tl.verify_chain() is False
 
 
-def test_supersede_experience_endpoint_returns_503_when_index_queue_full(tmp_path: Path, monkeypatch) -> None:
+def test_supersede_experience_endpoint_returns_503_when_index_queue_full(
+    tmp_path: Path, monkeypatch
+) -> None:
     from memory_engine.api.dependencies import get_memory_orchestrator
     from memory_engine.api.orchestrator import MemoryOrchestrator
 
@@ -137,7 +165,9 @@ def test_supersede_experience_endpoint_returns_503_when_index_queue_full(tmp_pat
     get_rate_limiter().reset()
 
     repo = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
-    ev = EvidenceRegistry(tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
     orch = MemoryOrchestrator(memory_service=svc, evidence_registry=ev)
     app.dependency_overrides[get_memory_service] = lambda: svc

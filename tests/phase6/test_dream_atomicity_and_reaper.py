@@ -20,7 +20,9 @@ def test_unified_dream_db_commits_result_and_job_atomically(tmp_path):
     service = PersistentMemoryService(repo)
     queue = DreamQueue(db_path)
     result_store = DreamResultStore(db_path)
-    orch = DreamOrchestrator(queue=queue, memory_service=service, result_store=result_store)
+    orch = DreamOrchestrator(
+        queue=queue, memory_service=service, result_store=result_store
+    )
 
     job = queue.enqueue(DreamJob())
     execution = orch.run_next()
@@ -38,7 +40,9 @@ def test_stuck_job_reaper_requeues_then_fails_after_max_attempts(tmp_path, monke
     service = PersistentMemoryService(repo)
     queue = DreamQueue(db_path)
     result_store = DreamResultStore(db_path)
-    orch = DreamOrchestrator(queue=queue, memory_service=service, result_store=result_store)
+    orch = DreamOrchestrator(
+        queue=queue, memory_service=service, result_store=result_store
+    )
 
     # Simulate a job stuck in RUNNING from 120 seconds ago at attempt=1
     stale_time = datetime.now(UTC) - timedelta(seconds=120)
@@ -81,7 +85,9 @@ def test_slow_reaped_job_cannot_complete_from_stale_attempt(tmp_path):
     assert stale_running is not None and stale_running.attempt == 1
 
     # Lease expires -> reaper resets to PENDING, another worker claims attempt=2
-    expired = replace(stale_running, started_at=datetime.now(UTC) - timedelta(seconds=600))
+    expired = replace(
+        stale_running, started_at=datetime.now(UTC) - timedelta(seconds=600)
+    )
     queue.save(expired)
     assert queue.reap_stuck_jobs(lease_timeout_seconds=10, max_attempts=3) == 1
 
@@ -94,7 +100,9 @@ def test_slow_reaped_job_cannot_complete_from_stale_attempt(tmp_path):
         DreamResult(job_id=stale_running.job_id),
     )
     with pytest.raises(StaleDreamAttemptError):
-        queue.complete_with_result(completed_stale, {"result": {"job_id": stale_running.job_id}})
+        queue.complete_with_result(
+            completed_stale, {"result": {"job_id": stale_running.job_id}}
+        )
 
     assert queue.get(stale_running.job_id).status == DreamJobStatus.RUNNING
     assert queue.get(stale_running.job_id).attempt == 2

@@ -70,14 +70,9 @@ class DreamOrchestrator:
         self.memory_service = memory_service
         self.engine = engine or DreamEngine()
         self.selector = selector or DreamCandidateSelector()
-        self.discovery_engine = (
-            discovery_engine or MemoryDiscoveryEngine()
-        )
-        self.consolidation_engine = (
-            consolidation_engine
-            or ConsolidationDecisionEngine(
-                minimum_duplicate_similarity=0.85 if auto_consolidate_duplicates else 0.95
-            )
+        self.discovery_engine = discovery_engine or MemoryDiscoveryEngine()
+        self.consolidation_engine = consolidation_engine or ConsolidationDecisionEngine(
+            minimum_duplicate_similarity=0.85 if auto_consolidate_duplicates else 0.95
         )
         self.result_store = result_store
         self.graph_index = graph_index
@@ -197,11 +192,13 @@ class DreamOrchestrator:
                 # Compatibility for non-SQLite test and prototype repositories.
                 relationship = {
                     "relationship_id": None,
-                    "evidence_ids": sorted({
-                        str(evidence_id)
-                        for memory in (first, second)
-                        for evidence_id in memory.evidence_ids
-                    }),
+                    "evidence_ids": sorted(
+                        {
+                            str(evidence_id)
+                            for memory in (first, second)
+                            for evidence_id in memory.evidence_ids
+                        }
+                    ),
                 }
             self.graph_index.upsert_memory_relationship(
                 first_id,
@@ -222,21 +219,15 @@ class DreamOrchestrator:
         result = DreamResult(
             job_id=running.job_id,
             examined_memory_ids=discovery.examined_memory_ids,
-            discovered_relationships=len(
-                discovery.relationship_candidates
-            ),
-            duplicate_candidates=len(
-                discovery.duplicate_candidates
-            ),
-            conflict_candidates=len(
-                discovery.conflict_candidates
-            ),
+            discovered_relationships=len(discovery.relationship_candidates),
+            duplicate_candidates=len(discovery.duplicate_candidates),
+            conflict_candidates=len(discovery.conflict_candidates),
             mutations_applied=relationships_persisted,
             warnings=discovery.warnings,
             started_at=started_at,
             completed_at=completed_at,
         )
-        
+
         completed = self.engine.complete_job(running, result)
 
         execution = DreamExecution(

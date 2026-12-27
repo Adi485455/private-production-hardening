@@ -28,7 +28,9 @@ def test_tombstone_sync_and_aes_gcm_backup_encryption(tmp_path: Path) -> None:
     src_log = tmp_path / "live" / "tombstones.jsonl"
     dst_log = tmp_path / "offsite" / "tombstones.jsonl"
     tl = TombstoneLog(src_log)
-    tl.append(tombstone_id="ts_1", scope_type="memory", target_id="m1", target_tenant_id="t1")
+    tl.append(
+        tombstone_id="ts_1", scope_type="memory", target_id="m1", target_tenant_id="t1"
+    )
     res = tl.sync_to(dst_log)
     assert res["synced"] is True
     assert res["count"] == 1
@@ -50,7 +52,9 @@ def test_tombstone_sync_and_aes_gcm_backup_encryption(tmp_path: Path) -> None:
         decrypt_file_aes_gcm(enc_file, tmp_path / "bad.dec", os.urandom(32))
 
 
-def test_online_backup_with_1000_memories_and_concurrent_writer(tmp_path: Path, monkeypatch) -> None:
+def test_online_backup_with_1000_memories_and_concurrent_writer(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.setenv("MEMORY_KEY_PEPPER", "drill-pepper-1234567890")
     live_dir = tmp_path / "live"
     backup_dir = tmp_path / "backup"

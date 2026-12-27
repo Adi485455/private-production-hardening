@@ -67,9 +67,7 @@ class EvidenceRegistry:
         try:
             data = json.loads(self._registry_path.read_text("utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            raise RuntimeError(
-                "Evidence registry could not be read"
-            ) from exc
+            raise RuntimeError("Evidence registry could not be read") from exc
 
         if not isinstance(data, dict):
             raise RuntimeError("Evidence registry must contain a JSON object")
@@ -123,9 +121,7 @@ class EvidenceRegistry:
         try:
             json.dumps(safe_metadata)
         except (TypeError, ValueError) as exc:
-            raise ValueError(
-                "Evidence metadata must be JSON serializable"
-            ) from exc
+            raise ValueError("Evidence metadata must be JSON serializable") from exc
 
         # Store raw bytes first; the registry never points to an
         # object that has not already been written successfully.
@@ -173,12 +169,16 @@ class EvidenceRegistry:
 
             return self._deserialize(key, records[key])
 
-    def get_content(self, evidence_id: EvidenceId, *, tenant_id: str = "default") -> bytes:
+    def get_content(
+        self, evidence_id: EvidenceId, *, tenant_id: str = "default"
+    ) -> bytes:
         """Retrieve and verify the original evidence bytes."""
         evidence = self.get(evidence_id)
         return self.get_content_for(evidence, tenant_id=tenant_id)
 
-    def get_content_for(self, evidence: Evidence, *, tenant_id: str = "default") -> bytes:
+    def get_content_for(
+        self, evidence: Evidence, *, tenant_id: str = "default"
+    ) -> bytes:
         """Retrieve and verify evidence bytes for an already-loaded Evidence record."""
         ev_tenant = str(evidence.metadata.get("tenant_id", tenant_id))
         return self._object_store.get(evidence.content_hash, tenant_id=ev_tenant)
@@ -220,6 +220,4 @@ class EvidenceRegistry:
                 metadata=record.get("metadata", {}),
             )
         except (KeyError, TypeError, ValueError) as exc:
-            raise RuntimeError(
-                f"Invalid evidence record: {evidence_id}"
-            ) from exc
+            raise RuntimeError(f"Invalid evidence record: {evidence_id}") from exc

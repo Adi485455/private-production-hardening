@@ -67,7 +67,9 @@ def _start_blackhole_tcp_server() -> tuple[int, threading.Event, threading.Threa
 def test_real_qdrant_and_falkordb_clients_timeout_on_hanging_tcp_server() -> None:
     port, stop, thread = _start_blackhole_tcp_server()
     try:
-        qclient = QdrantClient(url=f"http://127.0.0.1:{port}", timeout=0.25, check_compatibility=False)
+        qclient = QdrantClient(
+            url=f"http://127.0.0.1:{port}", timeout=0.25, check_compatibility=False
+        )
         t0 = time.monotonic()
         try:
             qclient.get_collections()
@@ -77,7 +79,12 @@ def test_real_qdrant_and_falkordb_clients_timeout_on_hanging_tcp_server() -> Non
 
         t1 = time.monotonic()
         try:
-            fdb = FalkorDB(host="127.0.0.1", port=port, socket_connect_timeout=0.25, socket_timeout=0.25)
+            fdb = FalkorDB(
+                host="127.0.0.1",
+                port=port,
+                socket_connect_timeout=0.25,
+                socket_timeout=0.25,
+            )
             fdb.select_graph("g").query("RETURN 1")
         except Exception as exc:
             assert is_transient_error(exc)
@@ -87,7 +94,9 @@ def test_real_qdrant_and_falkordb_clients_timeout_on_hanging_tcp_server() -> Non
         thread.join(timeout=2)
 
 
-def test_bounded_executor_keeps_thread_count_bounded_during_hangs(tmp_path: Path, monkeypatch) -> None:
+def test_bounded_executor_keeps_thread_count_bounded_during_hangs(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.setenv("MEMORY_QDRANT_TIMEOUT_SECONDS", "0.05")
     monkeypatch.setenv("MEMORY_RETRIEVAL_DEADLINE_SECONDS", "0.1")
     monkeypatch.setenv("MEMORY_CB_FAILURE_THRESHOLD", "2")
@@ -99,9 +108,13 @@ def test_bounded_executor_keeps_thread_count_bounded_during_hangs(tmp_path: Path
             return []
 
     repo = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
-    ev = EvidenceRegistry(tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
-    eng = RetrievalEngine(memory_service=svc, evidence_registry=ev, vector_index=_SlowVec())
+    eng = RetrievalEngine(
+        memory_service=svc, evidence_registry=ev, vector_index=_SlowVec()
+    )
 
     baseline_threads = threading.active_count()
     for _ in range(10):
@@ -111,7 +124,9 @@ def test_bounded_executor_keeps_thread_count_bounded_during_hangs(tmp_path: Path
     assert get_retrieval_breaker("vector").state == "open"
 
 
-def test_auth_32_concurrent_threads_and_immediate_revocation(tmp_path: Path, monkeypatch) -> None:
+def test_auth_32_concurrent_threads_and_immediate_revocation(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.setenv("MEMORY_KEY_PEPPER", "test-pepper-at-least-16-chars")
     store = ApiKeyStore(tmp_path / "memories.sqlite3")
     kid, valid_key = store.create_key(tenant_id="t1", name="k1")
@@ -132,14 +147,18 @@ def test_auth_32_concurrent_threads_and_immediate_revocation(tmp_path: Path, mon
     store.close()
 
 
-def test_middleware_db_busy_returns_503_in_idempotency_and_quota(tmp_path: Path, monkeypatch) -> None:
+def test_middleware_db_busy_returns_503_in_idempotency_and_quota(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.delenv("MEMORY_API_KEYS", raising=False)
     monkeypatch.setenv("MEMORY_TENANT_MAX_REQUESTS_PER_DAY", "100")
     get_rate_limiter().reset()
     get_failed_auth_limiter().reset()
 
     repo = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
-    ev = EvidenceRegistry(tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
 
     def _locked(*args, **kwargs):
@@ -194,7 +213,10 @@ def test_real_sdk_exceptions_and_phase1_synchronous_default(monkeypatch) -> None
 
     assert is_transient_error(httpx.ReadTimeout("read timed out")) is True
     assert is_transient_error(httpx.ConnectError("connection refused")) is True
-    assert is_transient_error(redis_exc.TimeoutError("Timeout reading from socket")) is True
+    assert (
+        is_transient_error(redis_exc.TimeoutError("Timeout reading from socket"))
+        is True
+    )
     assert is_transient_error(redis_exc.ConnectionError("Error connecting")) is True
     assert is_transient_error(redis_exc.ResponseError("WRONGTYPE Operation")) is False
 
@@ -205,7 +227,9 @@ def test_index_queue_depth_blocks_patch_updates(tmp_path: Path, monkeypatch) -> 
     get_rate_limiter().reset()
 
     repo = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
-    ev = EvidenceRegistry(tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
     m1 = svc.create(
         Memory(

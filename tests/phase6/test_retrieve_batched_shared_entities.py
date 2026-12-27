@@ -24,7 +24,15 @@ class _FakeVectorIndex:
     def __init__(self, hits: list[dict[str, object]]) -> None:
         self._hits = hits
 
-    def search(self, query: str, *, scope: str, tenant_id: str, limit: int, score_threshold=None):
+    def search(
+        self,
+        query: str,
+        *,
+        scope: str,
+        tenant_id: str,
+        limit: int,
+        score_threshold=None,
+    ):
         return self._hits[:limit]
 
 
@@ -66,7 +74,9 @@ def test_retrieve_bounds_and_batches_shared_entity_candidates(tmp_path: Path) ->
             vec_hits.append({"memory_id": str(mem.memory_id), "score": 0.99 - i * 0.01})
 
     # Seed an extra memory in another tenant sharing the exact same entity names.
-    other_ev = ev_reg.prepare(b"other tenant Qdrant secret", source="test", tenant_id="t2")
+    other_ev = ev_reg.prepare(
+        b"other tenant Qdrant secret", source="test", tenant_id="t2"
+    )
     other_ent = ext.extract("Qdrant", scope="user", tenant_id="t2")
     other_mem = svc.create(
         Memory(
@@ -95,14 +105,22 @@ def test_retrieve_bounds_and_batches_shared_entity_candidates(tmp_path: Path) ->
         patch.object(repo, "get_many", wraps=repo.get_many) as spy_many,
         patch.object(repo, "get", wraps=repo.get) as spy_get,
     ):
-        out = engine.retrieve("Qdrant Postgres FalkorDB Rust FastAPI Python", scope="user", tenant_id="t1", limit=5)
+        out = engine.retrieve(
+            "Qdrant Postgres FalkorDB Rust FastAPI Python",
+            scope="user",
+            tenant_id="t1",
+            limit=5,
+        )
 
     assert len(out.items) == 5
     # With equal graph evidence receiving equal graph rank, target_id (vector_rank=1, importance=0.95)
     # deterministically ranks first regardless of PYTHONHASHSEED.
     assert str(out.items[0].memory.memory_id) == target_id
     assert all(item.memory.tenant_id == "t1" for item in out.items)
-    assert out.stage_timings_ms["candidate_count"] >= out.stage_timings_ms["loaded_candidate_count"]
+    assert (
+        out.stage_timings_ms["candidate_count"]
+        >= out.stage_timings_ms["loaded_candidate_count"]
+    )
     assert out.stage_timings_ms["loaded_candidate_count"] <= 40.0
     assert out.stage_timings_ms["vector_count"] == 20.0
     assert out.stage_timings_ms["graph_count"] >= 1.0
@@ -166,7 +184,15 @@ with tempfile.TemporaryDirectory() as td:
     results = []
     for seed in ("1", "2", "3", "4", "5"):
         env = dict(os.environ, PYTHONHASHSEED=seed)
-        proc = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, check=True)
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
         results.append(json.loads(proc.stdout.strip()))
-    assert all(r == results[0] for r in results), f"Non-deterministic results across hash seeds: {results}"
+    assert all(r == results[0] for r in results), (
+        f"Non-deterministic results across hash seeds: {results}"
+    )
     assert results[0][0] == "00000000-0000-0000-0000-000000000000"

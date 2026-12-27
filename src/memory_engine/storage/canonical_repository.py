@@ -46,10 +46,16 @@ class MemoryRepositoryProtocol(Protocol):
     def create(self, memory: Memory, event: MemoryDomainEvent) -> Memory: ...
     def get(self, memory_id: MemoryId) -> Memory: ...
     def list_memories(self) -> tuple[Memory, ...]: ...
-    def update(self, memory: Memory, event: MemoryDomainEvent, *, expected_version: int) -> Memory: ...
-    def transition(self, memory: Memory, event: MemoryDomainEvent, *, expected_version: int) -> Memory: ...
+    def update(
+        self, memory: Memory, event: MemoryDomainEvent, *, expected_version: int
+    ) -> Memory: ...
+    def transition(
+        self, memory: Memory, event: MemoryDomainEvent, *, expected_version: int
+    ) -> Memory: ...
     def list_events(self) -> tuple[MemoryDomainEvent, ...]: ...
-    def list_events_for_memory(self, memory_id: MemoryId) -> tuple[MemoryDomainEvent, ...]: ...
+    def list_events_for_memory(
+        self, memory_id: MemoryId
+    ) -> tuple[MemoryDomainEvent, ...]: ...
     def upsert_entity(self, entity: Entity) -> Entity: ...
     def list_entities(self, scope: str | None = None) -> tuple[Entity, ...]: ...
 
@@ -70,9 +76,7 @@ class CanonicalMemoryRepository:
         try:
             data = json.loads(self._path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            raise RuntimeError(
-                "Canonical memory repository could not be read"
-            ) from exc
+            raise RuntimeError("Canonical memory repository could not be read") from exc
 
         if not isinstance(data, dict):
             raise RuntimeError("Memory repository must contain a JSON object")
@@ -137,8 +141,7 @@ class CanonicalMemoryRepository:
                 content=data["content"],
                 memory_type=MemoryType(data["memory_type"]),
                 evidence_ids=tuple(
-                    EvidenceId(value=value)
-                    for value in data["evidence_ids"]
+                    EvidenceId(value=value) for value in data["evidence_ids"]
                 ),
                 created_at=datetime.fromisoformat(data["created_at"]),
                 updated_at=datetime.fromisoformat(data["updated_at"]),
@@ -159,19 +162,15 @@ class CanonicalMemoryRepository:
                 confidence=data["confidence"],
                 scope=data["scope"],
                 entity_ids=tuple(
-                    EntityId(value=value)
-                    for value in data.get("entity_ids", [])
+                    EntityId(value=value) for value in data.get("entity_ids", [])
                 ),
                 supersedes=tuple(
-                    MemoryId(value=value)
-                    for value in data.get("supersedes", [])
+                    MemoryId(value=value) for value in data.get("supersedes", [])
                 ),
                 metadata=data.get("metadata", {}),
             )
         except (KeyError, TypeError, ValueError) as exc:
-            raise RuntimeError(
-                f"Invalid canonical memory record: {memory_id}"
-            ) from exc
+            raise RuntimeError(f"Invalid canonical memory record: {memory_id}") from exc
 
     def create(self, memory: Memory) -> Memory:
         """Persist a new canonical memory."""
@@ -202,8 +201,7 @@ class CanonicalMemoryRepository:
         with self._lock:
             records = self._read()
             return tuple(
-                self._deserialize(key, value)
-                for key, value in records.items()
+                self._deserialize(key, value) for key, value in records.items()
             )
 
     def update(
@@ -224,14 +222,11 @@ class CanonicalMemoryRepository:
 
             if current.version != expected_version:
                 raise MemoryVersionConflictError(
-                    f"Expected version {expected_version}; "
-                    f"found {current.version}"
+                    f"Expected version {expected_version}; found {current.version}"
                 )
 
             if memory.version != expected_version + 1:
-                raise ValueError(
-                    "Updated memory version must be expected_version + 1"
-                )
+                raise ValueError("Updated memory version must be expected_version + 1")
 
             if memory.memory_id != current.memory_id:
                 raise ValueError("Memory ID cannot change")

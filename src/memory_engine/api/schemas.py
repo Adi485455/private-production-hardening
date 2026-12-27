@@ -16,7 +16,9 @@ class MemoryCreateRequest(BaseModel):
     content: str = Field(min_length=1, max_length=100_000)
     memory_type: MemoryType = MemoryType.SEMANTIC
     source: str = Field(min_length=1, max_length=500)
-    scope: str = Field(default="user", min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:/-]+$")
+    scope: str = Field(
+        default="user", min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:/-]+$"
+    )
     entity_ids: list[str] = Field(default_factory=list, max_length=100)
     importance: float = Field(default=0.5, ge=0.0, le=1.0)
     confidence: float = Field(default=0.7, ge=0.0, le=1.0)
@@ -47,6 +49,7 @@ class MemoryListResponse(BaseModel):
     items: list[MemoryResponse]
     count: int
 
+
 class MemoryUpdateRequest(BaseModel):
     """Request to update an existing canonical memory."""
 
@@ -58,6 +61,7 @@ class MemoryUpdateRequest(BaseModel):
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     metadata: dict[str, Any] | None = None
 
+
 class ExperienceRequest(BaseModel):
     """Incoming experience to be evaluated for memory storage."""
 
@@ -65,7 +69,9 @@ class ExperienceRequest(BaseModel):
 
     content: str = Field(min_length=1, max_length=100_000)
     source: str = Field(default="conversation", min_length=1, max_length=500)
-    scope: str = Field(default="user", min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:/-]+$")
+    scope: str = Field(
+        default="user", min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:/-]+$"
+    )
     entity_ids: list[str] = Field(default_factory=list, max_length=100)
     memory_type: MemoryType = MemoryType.SEMANTIC
     importance: float = Field(default=0.5, ge=0.0, le=1.0)
@@ -84,13 +90,16 @@ class OrchestrationResponse(BaseModel):
     memory: MemoryResponse | None = None
     evidence_id: str | None = None
 
+
 class MemorySearchRequest(BaseModel):
     """Request for semantic memory retrieval."""
 
     model_config = ConfigDict(extra="forbid")
 
     query: str = Field(min_length=1, max_length=10_000)
-    scope: str = Field(default="user", min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:/-]+$")
+    scope: str = Field(
+        default="user", min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:/-]+$"
+    )
     limit: int = Field(default=10, ge=1, le=100)
     score_threshold: float | None = Field(
         default=None,
@@ -156,7 +165,9 @@ class ConversationIngestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     conversation: str = Field(min_length=1, max_length=200_000)
-    scope: str = Field(default="user", min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:/-]+$")
+    scope: str = Field(
+        default="user", min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:/-]+$"
+    )
     source: str = Field(default="conversation", min_length=1, max_length=500)
     max_turns_per_episode: int = Field(default=2, ge=1, le=10)
 
@@ -228,7 +239,9 @@ class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     message: str = Field(min_length=1, max_length=32_000)
-    scope: str = Field(default="user", min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:/-]+$")
+    scope: str = Field(
+        default="user", min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:/-]+$"
+    )
     session_id: str | None = Field(default=None, max_length=200)
     max_context_tokens: int = Field(default=2000, ge=100, le=16000)
 
@@ -250,4 +263,3 @@ class ChatResponse(BaseModel):
     retrieval_mode: str = "hybrid"
     degraded_reasons: list[str] = Field(default_factory=list)
     stage_timings_ms: dict[str, float] = Field(default_factory=dict)
-

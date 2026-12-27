@@ -59,7 +59,11 @@ def test_soft_delete_archives_preserves_history_and_drops_from_indexes(tmp_path)
         with TestClient(app) as client:
             created = client.post(
                 "/v1/memories",
-                json={"content": "Temporary staging note for Project Atlas.", "source": "test", "scope": "user"},
+                json={
+                    "content": "Temporary staging note for Project Atlas.",
+                    "source": "test",
+                    "scope": "user",
+                },
             )
             assert created.status_code == 201
             mid = created.json()["memory_id"]
@@ -73,11 +77,15 @@ def test_soft_delete_archives_preserves_history_and_drops_from_indexes(tmp_path)
             assert before.json()["count"] == 1
 
             # Stale expected_version -> 409
-            stale = client.delete(f"/v1/memories/{mid}", params={"expected_version": 99})
+            stale = client.delete(
+                f"/v1/memories/{mid}", params={"expected_version": 99}
+            )
             assert stale.status_code == 409
 
             # Valid soft delete -> 200
-            deleted = client.delete(f"/v1/memories/{mid}", params={"expected_version": 1})
+            deleted = client.delete(
+                f"/v1/memories/{mid}", params={"expected_version": 1}
+            )
             assert deleted.status_code == 200
             body = deleted.json()
             assert body["status"] == "archived"

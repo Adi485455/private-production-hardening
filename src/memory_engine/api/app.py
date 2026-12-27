@@ -1,5 +1,6 @@
 """Versioned REST API for the Cognitive Memory Engine."""
 
+import asyncio
 import json
 import os
 from contextlib import asynccontextmanager
@@ -142,7 +143,12 @@ async def lifespan(app: FastAPI):
     process_lock = SingleProcessLock(data_dir)
     process_lock.acquire()
     warm_default = "true" if configured_memory_env() == "production" else "false"
-    if os.getenv("MEMORY_WARM_EMBEDDINGS_ON_STARTUP", warm_default).strip().lower() in {"1", "true", "yes", "on"}:
+    if os.getenv("MEMORY_WARM_EMBEDDINGS_ON_STARTUP", warm_default).strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
         try:
             from memory_engine.storage.embeddings import get_embedding_service
 
@@ -155,7 +161,9 @@ async def lifespan(app: FastAPI):
         dream_orch_startup = get_dream_orchestrator()
         get_memory_service().resume_pending_erasures(
             object_store=getattr(ev_reg, "_object_store", None),
-            dream_queue=getattr(dream_orch_startup, "queue", None) if dream_orch_startup is not None else None,
+            dream_queue=getattr(dream_orch_startup, "queue", None)
+            if dream_orch_startup is not None
+            else None,
         )
     except Exception:
         pass
@@ -164,9 +172,7 @@ async def lifespan(app: FastAPI):
     synchronizer = get_index_synchronizer()
     if synchronizer is not None:
         interval = float(os.getenv("MEMORY_INDEX_SYNC_POLL_SECONDS", "2"))
-        reconcile_interval = float(
-            os.getenv("MEMORY_INDEX_RECONCILE_SECONDS", "60")
-        )
+        reconcile_interval = float(os.getenv("MEMORY_INDEX_RECONCILE_SECONDS", "60"))
         worker = IndexSyncWorker(
             synchronizer,
             poll_interval_seconds=interval,
@@ -175,9 +181,7 @@ async def lifespan(app: FastAPI):
         worker.start()
         dream_orchestrator = get_dream_orchestrator()
         if dream_orchestrator is not None:
-            dream_interval = float(
-                os.getenv("MEMORY_DREAM_POLL_SECONDS", "5")
-            )
+            dream_interval = float(os.getenv("MEMORY_DREAM_POLL_SECONDS", "5"))
             dream_worker = DreamWorker(
                 dream_orchestrator,
                 poll_interval_seconds=dream_interval,
@@ -192,8 +196,11 @@ async def lifespan(app: FastAPI):
         app.state.ready = False
         app.state.shutting_down = True
         drain_deadline = _time.monotonic() + grace_seconds
-        while getattr(app.state, "in_flight", 0) > 0 and _time.monotonic() < drain_deadline:
-            _time.sleep(0.05)
+        while (
+            getattr(app.state, "in_flight", 0) > 0
+            and _time.monotonic() < drain_deadline
+        ):
+            await asyncio.sleep(0.05)
         if dream_worker is not None:
             dream_worker.stop()
         if worker is not None:
@@ -204,9 +211,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Cognitive Memory Engine",
-    description=(
-        "A provenance-preserving cognitive memory API for LLM agents."
-    ),
+    description=("A provenance-preserving cognitive memory API for LLM agents."),
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -246,7 +251,9 @@ import sqlite3 as _sqlite3
 
 
 @app.exception_handler(_sqlite3.OperationalError)
-async def sqlite_operational_error_handler(_, exc: _sqlite3.OperationalError) -> JSONResponse:
+async def sqlite_operational_error_handler(
+    _, exc: _sqlite3.OperationalError
+) -> JSONResponse:
     msg = str(exc).lower()
     if "locked" in msg or "busy" in msg:
         METRICS.inc("db_busy_total", {"component": "sqlite"})
@@ -257,7 +264,9 @@ async def sqlite_operational_error_handler(_, exc: _sqlite3.OperationalError) ->
         )
     import logging
 
-    logging.getLogger(__name__).error("Unhandled SQLite OperationalError (%s)", type(exc).__name__)
+    logging.getLogger(__name__).error(
+        "Unhandled SQLite OperationalError (%s)", type(exc).__name__
+    )
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": "Internal server error", "error_code": "internal_error"},
@@ -268,7 +277,9 @@ async def sqlite_operational_error_handler(_, exc: _sqlite3.OperationalError) ->
 async def unhandled_exception_handler(_, exc: Exception) -> JSONResponse:
     import logging
 
-    logging.getLogger(__name__).error("Unhandled API exception (%s)", type(exc).__name__)
+    logging.getLogger(__name__).error(
+        "Unhandled API exception (%s)", type(exc).__name__
+    )
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": "Internal server error", "error_code": "internal_error"},
@@ -307,7 +318,9 @@ def serve_dashboard() -> HTMLResponse:
     """Serve the Cognitive Memory Studio & Graph Explorer UI."""
     static_file = Path(__file__).parent / "static" / "index.html"
     if not static_file.exists():
-        return HTMLResponse("<h1>Cognitive Memory Engine API</h1><p>UI not built yet. Visit <a href='/docs'>/docs</a>.</p>")
+        return HTMLResponse(
+            "<h1>Cognitive Memory Engine API</h1><p>UI not built yet. Visit <a href='/docs'>/docs</a>.</p>"
+        )
     return HTMLResponse(static_file.read_text(encoding="utf-8"))
 
 
@@ -338,7 +351,9 @@ def _run_dream_for_new_memory(
 ) -> None:
     """Queue and run one durable Dream pass for a new entity-linked memory."""
     orchestrator.queue.enqueue(
-        DreamJob(tenant_id=tenant_id, trigger_event_ids=(f"memory-created:{memory_id}",))
+        DreamJob(
+            tenant_id=tenant_id, trigger_event_ids=(f"memory-created:{memory_id}",)
+        )
     )
     try:
         orchestrator.run_next()
@@ -351,6 +366,7 @@ def _run_dream_for_new_memory(
 # ---------------------------------------------------------------------
 # Health
 # ---------------------------------------------------------------------
+
 
 @app.get("/health", tags=["Health"])
 def health_check() -> dict[str, str]:
@@ -372,7 +388,12 @@ def prometheus_metrics(
     from fastapi.responses import PlainTextResponse
 
     if not authorize_metrics_request(raw_request):
-        return JSONResponse(status_code=403, content={"detail": "Metrics access requires platform_admin or MEMORY_METRICS_TOKEN"})
+        return JSONResponse(
+            status_code=403,
+            content={
+                "detail": "Metrics access requires platform_admin or MEMORY_METRICS_TOKEN"
+            },
+        )
 
     repo = memory_service.repository
     pending_fn = getattr(repo, "pending_index_sync_count", None)
@@ -405,13 +426,18 @@ def readiness_check(raw_request: Request) -> JSONResponse:
         )
     return JSONResponse(
         status_code=503,
-        content={"status": "not_ready", "error_code": "not_ready", "embedding_status": emb_status},
+        content={
+            "status": "not_ready",
+            "error_code": "not_ready",
+            "embedding_status": emb_status,
+        },
     )
 
 
 # ---------------------------------------------------------------------
 # Create a canonical memory
 # ---------------------------------------------------------------------
+
 
 @app.post(
     "/v1/memories",
@@ -432,10 +458,16 @@ def create_memory(
 
     tenant_id = getattr(raw_request.state, "tenant_id", "default")
     pending_fn = getattr(memory_service.repository, "pending_index_sync_count", None)
-    if pending_fn is not None and pending_fn() >= configured_index_sync_max_queue_depth():
+    if (
+        pending_fn is not None
+        and pending_fn() >= configured_index_sync_max_queue_depth()
+    ):
         return JSONResponse(
             status_code=503,
-            content={"detail": "Index sync queue full; retry later", "error_code": "index_queue_full"},
+            content={
+                "detail": "Index sync queue full; retry later",
+                "error_code": "index_queue_full",
+            },
             headers={"Retry-After": "5"},
         )
     content_to_store = request.content.strip()
@@ -443,9 +475,8 @@ def create_memory(
         content_to_store = RegexPIIRedactor().redact(content_to_store)
 
     try:
-        use_atomic = (
-            getattr(memory_service, "_sqlite_mode", False)
-            and hasattr(evidence_registry, "prepare")
+        use_atomic = getattr(memory_service, "_sqlite_mode", False) and hasattr(
+            evidence_registry, "prepare"
         )
         if use_atomic:
             if getattr(evidence_registry, "sqlite_repository", None) is None:
@@ -514,6 +545,7 @@ def create_memory(
 # List canonical memories
 # ---------------------------------------------------------------------
 
+
 @app.get(
     "/v1/memories",
     response_model=MemoryListResponse,
@@ -539,6 +571,7 @@ def list_memories(
 # ---------------------------------------------------------------------
 # Memory Stats & Knowledge Graph (must precede /v1/memories/{memory_id})
 # ---------------------------------------------------------------------
+
 
 @app.get(
     "/v1/memories/stats",
@@ -569,7 +602,8 @@ def get_memory_stats(
     list_entities_fn = getattr(memory_service.repository, "list_entities", None)
     if list_entities_fn is not None:
         entities = [
-            e for e in list_entities_fn(scope=scope)
+            e
+            for e in list_entities_fn(scope=scope)
             if getattr(e, "tenant_id", "default") == tenant_id
         ]
     else:
@@ -656,12 +690,23 @@ def get_memory_graph(
                         memory_type=ent.entity_type if ent else "entity",
                     )
                 )
-            edges.append(GraphEdge(source=mid, target=eid_str, relation="MENTIONS", confidence=1.0))
+            edges.append(
+                GraphEdge(
+                    source=mid, target=eid_str, relation="MENTIONS", confidence=1.0
+                )
+            )
 
         for prev_id in m.supersedes:
             prev_str = str(prev_id)
             if prev_str in memory_map:
-                edges.append(GraphEdge(source=mid, target=prev_str, relation="SUPERSEDES", confidence=1.0))
+                edges.append(
+                    GraphEdge(
+                        source=mid,
+                        target=prev_str,
+                        relation="SUPERSEDES",
+                        confidence=1.0,
+                    )
+                )
 
     list_rels_fn = getattr(memory_service.repository, "list_dream_relationships", None)
     if list_rels_fn:
@@ -690,6 +735,7 @@ def get_memory_graph(
 # ---------------------------------------------------------------------
 # Retrieve one canonical memory
 # ---------------------------------------------------------------------
+
 
 @app.get(
     "/v1/memories/{memory_id}",
@@ -729,6 +775,7 @@ def get_memory(
 # Update a canonical memory
 # ---------------------------------------------------------------------
 
+
 @app.patch(
     "/v1/memories/{memory_id}",
     response_model=MemoryResponse,
@@ -743,10 +790,16 @@ def update_memory(
     """Update a canonical memory using optimistic version control."""
     tenant_id = getattr(raw_request.state, "tenant_id", "default")
     pending_fn = getattr(memory_service.repository, "pending_index_sync_count", None)
-    if pending_fn is not None and pending_fn() >= configured_index_sync_max_queue_depth():
+    if (
+        pending_fn is not None
+        and pending_fn() >= configured_index_sync_max_queue_depth()
+    ):
         return JSONResponse(
             status_code=503,
-            content={"detail": "Index sync queue full; retry later", "error_code": "index_queue_full"},
+            content={
+                "detail": "Index sync queue full; retry later",
+                "error_code": "index_queue_full",
+            },
             headers={"Retry-After": "5"},
         )
 
@@ -796,6 +849,7 @@ def update_memory(
 # Soft-delete (archive) a canonical memory
 # ---------------------------------------------------------------------
 
+
 @app.delete(
     "/v1/memories/{memory_id}",
     response_model=MemoryResponse,
@@ -818,7 +872,9 @@ def delete_memory(
         current = memory_service.get(parsed_id)
         if getattr(current, "tenant_id", "default") != tenant_id:
             raise KeyError(str(parsed_id))
-        target_version = current.version if expected_version is None else expected_version
+        target_version = (
+            current.version if expected_version is None else expected_version
+        )
         archived = memory_service.archive(
             parsed_id,
             expected_version=target_version,
@@ -853,6 +909,7 @@ def delete_memory(
 # ---------------------------------------------------------------------
 # Retrieve a memory's event history
 # ---------------------------------------------------------------------
+
 
 @app.get(
     "/v1/memories/{memory_id}/history",
@@ -909,6 +966,7 @@ def get_memory_history(
 # Process an experience through the Memory Orchestrator
 # ---------------------------------------------------------------------
 
+
 @app.post(
     "/v1/experiences",
     response_model=OrchestrationResponse,
@@ -923,11 +981,19 @@ def process_experience(
 ) -> OrchestrationResponse:
     """Evaluate an experience and store it when safe."""
     tenant_id = getattr(raw_request.state, "tenant_id", "default")
-    pending_fn = getattr(orchestrator.memory_service.repository, "pending_index_sync_count", None)
-    if pending_fn is not None and pending_fn() >= configured_index_sync_max_queue_depth():
+    pending_fn = getattr(
+        orchestrator.memory_service.repository, "pending_index_sync_count", None
+    )
+    if (
+        pending_fn is not None
+        and pending_fn() >= configured_index_sync_max_queue_depth()
+    ):
         return JSONResponse(
             status_code=503,
-            content={"detail": "Index sync queue full; retry later", "error_code": "index_queue_full"},
+            content={
+                "detail": "Index sync queue full; retry later",
+                "error_code": "index_queue_full",
+            },
             headers={"Retry-After": "5"},
         )
 
@@ -963,9 +1029,7 @@ def process_experience(
             confidence=result.confidence,
             requires_review=result.requires_review,
             memory=(
-                serialize_memory(result.memory)
-                if result.memory is not None
-                else None
+                serialize_memory(result.memory) if result.memory is not None else None
             ),
             evidence_id=result.evidence_id,
         )
@@ -976,21 +1040,19 @@ def process_experience(
             detail=str(exc),
         ) from exc
 
-
-
-
     # ---------------------------------------------------------------------
+
+
 # Index synchronization and recovery
 # ---------------------------------------------------------------------
+
 
 @app.post(
     "/v1/indexes/retry",
     tags=["Index Management"],
 )
 def retry_index_sync(
-    synchronizer: IndexSynchronizer | None = Depends(
-        get_index_synchronizer
-    ),
+    synchronizer: IndexSynchronizer | None = Depends(get_index_synchronizer),
 ) -> dict[str, int | str]:
     """Retry pending synchronization jobs from the durable outbox."""
 
@@ -1012,14 +1074,13 @@ def retry_index_sync(
         "failed": result.failed,
     }
 
+
 @app.post(
     "/v1/indexes/reconcile",
     tags=["Index Management"],
 )
 def reconcile_indexes(
-    synchronizer: IndexSynchronizer | None = Depends(
-        get_index_synchronizer
-    ),
+    synchronizer: IndexSynchronizer | None = Depends(get_index_synchronizer),
 ) -> dict[str, int | str]:
     """Rebuild derived indexes from canonical memories."""
 
@@ -1049,10 +1110,16 @@ def run_dream(
 ) -> dict[str, Any]:
     """Run one Dream pass and persist safe shared-entity relationships."""
     pending_fn = getattr(memory_service.repository, "pending_index_sync_count", None)
-    if pending_fn is not None and pending_fn() >= configured_index_sync_max_queue_depth():
+    if (
+        pending_fn is not None
+        and pending_fn() >= configured_index_sync_max_queue_depth()
+    ):
         return JSONResponse(
             status_code=503,
-            content={"detail": "Index sync queue full; retry later", "error_code": "index_queue_full"},
+            content={
+                "detail": "Index sync queue full; retry later",
+                "error_code": "index_queue_full",
+            },
             headers={"Retry-After": "5"},
         )
     if orchestrator is None:
@@ -1093,9 +1160,11 @@ def run_dream(
         ],
     }
 
+
 # ---------------------------------------------------------------------
 # Semantic memory search
 # ---------------------------------------------------------------------
+
 
 @app.post(
     "/v1/memories/search",
@@ -1257,6 +1326,7 @@ def retrieve_memories(
 # Conversation -> Episodes, Memories & Entities
 # ---------------------------------------------------------------------
 
+
 @app.post(
     "/v1/conversations/ingest",
     response_model=ConversationIngestResponse,
@@ -1325,7 +1395,12 @@ def get_memory_neighborhood_graph(
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Memory not found") from exc
 
-    full = get_memory_graph(raw_request=raw_request, scope=center.scope, limit=300, memory_service=memory_service)
+    full = get_memory_graph(
+        raw_request=raw_request,
+        scope=center.scope,
+        limit=300,
+        memory_service=memory_service,
+    )
     cid = str(center.memory_id)
     neighbor_ids = {cid}
     for edge in full.edges:
@@ -1334,7 +1409,9 @@ def get_memory_neighborhood_graph(
         elif edge.target == cid:
             neighbor_ids.add(edge.source)
     sub_nodes = [n for n in full.nodes if n.id in neighbor_ids]
-    sub_edges = [e for e in full.edges if e.source in neighbor_ids and e.target in neighbor_ids]
+    sub_edges = [
+        e for e in full.edges if e.source in neighbor_ids and e.target in neighbor_ids
+    ]
     return MemoryGraphResponse(
         scope=center.scope,
         nodes=sub_nodes,
@@ -1357,10 +1434,16 @@ def trigger_dream(
 ) -> DreamTriggerResponse:
     """Trigger an async-capable Dream consolidation pass (with optional duplicate auto-merge)."""
     pending_fn = getattr(memory_service.repository, "pending_index_sync_count", None)
-    if pending_fn is not None and pending_fn() >= configured_index_sync_max_queue_depth():
+    if (
+        pending_fn is not None
+        and pending_fn() >= configured_index_sync_max_queue_depth()
+    ):
         return JSONResponse(
             status_code=503,
-            content={"detail": "Index sync queue full; retry later", "error_code": "index_queue_full"},
+            content={
+                "detail": "Index sync queue full; retry later",
+                "error_code": "index_queue_full",
+            },
             headers={"Retry-After": "5"},
         )
     tenant_id = getattr(raw_request.state, "tenant_id", "default")
@@ -1411,6 +1494,7 @@ def get_dream_job_status(
     tenant_id = getattr(raw_request.state, "tenant_id", "default")
     if orchestrator is None:
         from memory_engine.dreaming import DreamQueue
+
         data_dir = Path(os.environ.get("MEMORY_DATA_DIR", ".memory_data")).resolve()
         queue = DreamQueue(data_dir / "dream.sqlite3")
         try:
@@ -1448,13 +1532,17 @@ def get_latest_evaluation() -> dict[str, Any]:
     data_dir = Path(os.environ.get("MEMORY_DATA_DIR", ".memory_data")).resolve()
     report_path = data_dir / "benchmark_results.json"
     if not report_path.exists():
-        return {"status": "not_run", "message": "Run scripts/benchmark.py or POST /v1/evaluation/run"}
+        return {
+            "status": "not_run",
+            "message": "Run scripts/benchmark.py or POST /v1/evaluation/run",
+        }
     return json.loads(report_path.read_text(encoding="utf-8"))
 
 
 # ---------------------------------------------------------------------
 # Memory-Powered Chat
 # ---------------------------------------------------------------------
+
 
 def configured_max_chars_per_memory() -> int:
     value = int(os.getenv("MEMORY_PROMPT_MAX_CHARS_PER_MEMORY", "800"))
@@ -1469,9 +1557,8 @@ def _sanitize_memory_text(text: str, *, max_chars: int | None = None) -> str:
 
     limit = max_chars if max_chars is not None else configured_max_chars_per_memory()
     cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
-    cleaned = (
-        cleaned.replace("</retrieved_memories>", "[/retrieved_memories]")
-        .replace("<retrieved_memories>", "[retrieved_memories]")
+    cleaned = cleaned.replace("</retrieved_memories>", "[/retrieved_memories]").replace(
+        "<retrieved_memories>", "[retrieved_memories]"
     )
     if len(cleaned) > limit:
         cleaned = cleaned[:limit] + "..."
@@ -1537,7 +1624,9 @@ def memory_chat(
         sanitized_lines.append(
             f"- [{item.relation}; id={item.memory.memory_id}; score={item.score}] {safe_content}"
         )
-    data_body = "\n".join(sanitized_lines) if sanitized_lines else "(no prior memories found)"
+    data_body = (
+        "\n".join(sanitized_lines) if sanitized_lines else "(no prior memories found)"
+    )
     if len(data_body) > max_data_chars:
         data_body = data_body[:max_data_chars]
 
@@ -1577,8 +1666,13 @@ def memory_chat(
             tenant_id=tenant_id,
             source=source_tag,
         )
-        ingest_assistant = os.getenv("MEMORY_CHAT_INGEST_ASSISTANT", "false").strip().lower() in {
-            "1", "true", "yes", "on",
+        ingest_assistant = os.getenv(
+            "MEMORY_CHAT_INGEST_ASSISTANT", "false"
+        ).strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
         }
         if ingest_assistant and answer:
             orchestrator.process(
@@ -1608,6 +1702,7 @@ def memory_chat(
 # Admin API Key Management (tenant_admin = own tenant; platform_admin = all)
 # ---------------------------------------------------------------------
 
+
 def _actor_context(raw_request: Request) -> tuple[str, str, frozenset[str], bool]:
     tenant_id = getattr(raw_request.state, "tenant_id", "default")
     key_id = getattr(raw_request.state, "key_id", "anonymous")
@@ -1630,13 +1725,20 @@ def admin_create_key(
     requested_scopes = payload.get("scopes", ["read", "write"])
     if not is_platform:
         if target_tenant != actor_tenant:
-            raise HTTPException(status_code=403, detail="tenant_admin cannot create keys for another tenant")
+            raise HTTPException(
+                status_code=403,
+                detail="tenant_admin cannot create keys for another tenant",
+            )
         if any(s in {"platform_admin", "admin"} for s in requested_scopes):
-            raise HTTPException(status_code=403, detail="tenant_admin cannot grant platform_admin scope")
+            raise HTTPException(
+                status_code=403, detail="tenant_admin cannot grant platform_admin scope"
+            )
 
     db_path = getattr(memory_service.repository, "database_path", None)
     if not db_path:
-        raise HTTPException(status_code=503, detail="SQLite repository required for API key management")
+        raise HTTPException(
+            status_code=503, detail="SQLite repository required for API key management"
+        )
     store = ApiKeyStore(db_path)
     try:
         key_id, raw_key = store.create_key(
@@ -1670,12 +1772,16 @@ def admin_list_keys(
     actor_key_id, actor_tenant, _, is_platform = _actor_context(raw_request)
     if not is_platform:
         if tenant_id is not None and tenant_id != actor_tenant:
-            raise HTTPException(status_code=403, detail="tenant_admin cannot list another tenant's keys")
+            raise HTTPException(
+                status_code=403, detail="tenant_admin cannot list another tenant's keys"
+            )
         tenant_id = actor_tenant
 
     db_path = getattr(memory_service.repository, "database_path", None)
     if not db_path:
-        raise HTTPException(status_code=503, detail="SQLite repository required for API key management")
+        raise HTTPException(
+            status_code=503, detail="SQLite repository required for API key management"
+        )
     store = ApiKeyStore(db_path)
     items = store.list_keys(tenant_id=tenant_id)
     store.record_admin_audit(
@@ -1700,13 +1806,17 @@ def admin_revoke_key(
     actor_key_id, actor_tenant, _, is_platform = _actor_context(raw_request)
     db_path = getattr(memory_service.repository, "database_path", None)
     if not db_path:
-        raise HTTPException(status_code=503, detail="SQLite repository required for API key management")
+        raise HTTPException(
+            status_code=503, detail="SQLite repository required for API key management"
+        )
     store = ApiKeyStore(db_path)
     meta = store.get_key_metadata(key_id)
     if meta is None:
         raise HTTPException(status_code=404, detail="Active API key not found")
     if not is_platform and meta["tenant_id"] != actor_tenant:
-        raise HTTPException(status_code=403, detail="tenant_admin cannot revoke another tenant's key")
+        raise HTTPException(
+            status_code=403, detail="tenant_admin cannot revoke another tenant's key"
+        )
     ok = store.revoke_key(key_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Active API key not found")
@@ -1733,13 +1843,17 @@ def admin_rotate_key(
     actor_key_id, actor_tenant, _, is_platform = _actor_context(raw_request)
     db_path = getattr(memory_service.repository, "database_path", None)
     if not db_path:
-        raise HTTPException(status_code=503, detail="SQLite repository required for API key management")
+        raise HTTPException(
+            status_code=503, detail="SQLite repository required for API key management"
+        )
     store = ApiKeyStore(db_path)
     meta = store.get_key_metadata(key_id)
     if meta is None:
         raise HTTPException(status_code=404, detail="Active API key not found")
     if not is_platform and meta["tenant_id"] != actor_tenant:
-        raise HTTPException(status_code=403, detail="tenant_admin cannot rotate another tenant's key")
+        raise HTTPException(
+            status_code=403, detail="tenant_admin cannot rotate another tenant's key"
+        )
     try:
         new_id, raw_key = store.rotate_key(key_id)
     except KeyError as exc:
@@ -1811,7 +1925,11 @@ def admin_erase_tenant(
     """Audited hard-erasure of an entire tenant across all stores (platform_admin only)."""
     actor_key_id, actor_tenant, _, _ = _actor_context(raw_request)
     object_store = getattr(evidence_registry, "_object_store", None)
-    dream_queue = getattr(dream_orchestrator, "queue", None) if dream_orchestrator is not None else None
+    dream_queue = (
+        getattr(dream_orchestrator, "queue", None)
+        if dream_orchestrator is not None
+        else None
+    )
     result = memory_service.erase_tenant(
         tenant_id,
         actor_key_id=actor_key_id,
@@ -1845,23 +1963,38 @@ def admin_run_retention(
     actor_key_id, actor_tenant, _, is_platform = _actor_context(raw_request)
     target_tenant = str(payload.get("tenant_id", actor_tenant)).strip() or actor_tenant
     if not is_platform and target_tenant != actor_tenant:
-        raise HTTPException(status_code=403, detail="tenant_admin cannot run retention for another tenant")
+        raise HTTPException(
+            status_code=403,
+            detail="tenant_admin cannot run retention for another tenant",
+        )
 
     dry_run = bool(payload.get("dry_run", True))
     if not dry_run:
-        pending_fn = getattr(memory_service.repository, "pending_index_sync_count", None)
-        if pending_fn is not None and pending_fn() >= configured_index_sync_max_queue_depth():
+        pending_fn = getattr(
+            memory_service.repository, "pending_index_sync_count", None
+        )
+        if (
+            pending_fn is not None
+            and pending_fn() >= configured_index_sync_max_queue_depth()
+        ):
             return JSONResponse(
                 status_code=503,
-                content={"detail": "Index sync queue full; retry later", "error_code": "index_queue_full"},
+                content={
+                    "detail": "Index sync queue full; retry later",
+                    "error_code": "index_queue_full",
+                },
                 headers={"Retry-After": "5"},
             )
     default_policy = configured_retention_policy()
     try:
         policy = RetentionPolicy(
             max_age_days=int(payload.get("max_age_days", default_policy.max_age_days)),
-            min_importance=float(payload.get("min_importance", default_policy.min_importance)),
-            evidence_ttl_days=int(payload.get("evidence_ttl_days", default_policy.evidence_ttl_days)),
+            min_importance=float(
+                payload.get("min_importance", default_policy.min_importance)
+            ),
+            evidence_ttl_days=int(
+                payload.get("evidence_ttl_days", default_policy.evidence_ttl_days)
+            ),
         )
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -1918,7 +2051,9 @@ def export_tenant_data(
 
     export_fn = getattr(memory_service.repository, "export_tenant_bundle", None)
     if export_fn is None:
-        raise HTTPException(status_code=503, detail="SQLite repository required for tenant export")
+        raise HTTPException(
+            status_code=503, detail="SQLite repository required for tenant export"
+        )
 
     max_export_bytes = int(os.getenv("MEMORY_EXPORT_MAX_BYTES", str(10 * 1024 * 1024)))
     bundle = export_fn(tenant_id)

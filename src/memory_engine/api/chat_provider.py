@@ -66,6 +66,7 @@ class GeminiChatProvider:
             api_key=self.api_key,
             http_options={"timeout": int(self.timeout_seconds * 1000)},
         )
+
         def _call() -> str:
             response = client.models.generate_content(
                 model=self.model,
@@ -98,7 +99,9 @@ class GeminiChatProvider:
                 METRICS.inc("llm_errors_total", {"provider": self.provider_name})
             except Exception:
                 pass
-            raise ChatProviderError(f"Gemini chat failed after retry: {type(exc).__name__}") from exc
+            raise ChatProviderError(
+                f"Gemini chat failed after retry: {type(exc).__name__}"
+            ) from exc
 
 
 class GroqChatProvider:
@@ -121,6 +124,7 @@ class GroqChatProvider:
         from groq import Groq
 
         client = Groq(api_key=self.api_key, timeout=self.timeout_seconds)
+
         def _call() -> str:
             completion = client.chat.completions.create(
                 model=self.model,
@@ -130,7 +134,9 @@ class GroqChatProvider:
                 ],
                 temperature=0.3,
             )
-            content = completion.choices[0].message.content if completion.choices else ""
+            content = (
+                completion.choices[0].message.content if completion.choices else ""
+            )
             return (content or "").strip()
 
         try:
@@ -142,7 +148,9 @@ class GroqChatProvider:
         except CircuitOpenError:
             raise
         except Exception as exc:
-            raise ChatProviderError(f"Groq chat failed after retry: {type(exc).__name__}") from exc
+            raise ChatProviderError(
+                f"Groq chat failed after retry: {type(exc).__name__}"
+            ) from exc
 
 
 class StubChatProvider:

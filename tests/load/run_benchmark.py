@@ -40,7 +40,9 @@ _QUERIES = (
 
 def _git_sha() -> str:
     try:
-        return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
+        return subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"], text=True
+        ).strip()
     except Exception:
         return "unknown"
 
@@ -71,7 +73,14 @@ def _parse_mem_to_mb(raw: str) -> float | None:
 def _container_rss_mb(container_name: str) -> float | None:
     try:
         out = subprocess.check_output(
-            ["docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", container_name],
+            [
+                "docker",
+                "stats",
+                "--no-stream",
+                "--format",
+                "{{.MemUsage}}",
+                container_name,
+            ],
             text=True,
             stderr=subprocess.DEVNULL,
             timeout=10,
@@ -279,7 +288,11 @@ def run_benchmark(
             )
 
             repo = SQLiteMemoryRepository(data_dir / "memories.sqlite3")
-            ev = EvidenceRegistry(data_dir / "evidence", ObjectStore(data_dir / "objects"), sqlite_repository=repo)
+            ev = EvidenceRegistry(
+                data_dir / "evidence",
+                ObjectStore(data_dir / "objects"),
+                sqlite_repository=repo,
+            )
             svc = PersistentMemoryService(repo)
             if not enable_indexing:
                 app.dependency_overrides[get_memory_service] = lambda: svc
@@ -303,13 +316,16 @@ def run_benchmark(
                 app.dependency_overrides[get_index_synchronizer] = lambda: sync
                 app.dependency_overrides[get_vector_index] = lambda: sync.vector_index
             if stub_chat:
+
                 class _StubChatProvider:
                     provider_name = "stub"
 
                     def generate(self, *, system_prompt: str, user_prompt: str) -> str:
                         return "stub-answer"
 
-                app.dependency_overrides[get_chat_provider] = lambda: _StubChatProvider()
+                app.dependency_overrides[get_chat_provider] = lambda: (
+                    _StubChatProvider()
+                )
             client = TestClient(app)
         else:
             seed_info = {"mode": "external_url", "url": url}
@@ -318,11 +334,15 @@ def run_benchmark(
 
         import httpx
 
-        http_client = None if client is not None else httpx.Client(base_url=url, timeout=15.0)
+        http_client = (
+            None if client is not None else httpx.Client(base_url=url, timeout=15.0)
+        )
         latencies: dict[str, list[float]] = defaultdict(list)
         errors: dict[str, int] = defaultdict(int)
         status_codes: dict[str, int] = defaultdict(int)
-        status_codes_by_ep: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        status_codes_by_ep: dict[str, dict[str, int]] = defaultdict(
+            lambda: defaultdict(int)
+        )
         sample_error: dict[str, object] | None = None
         retrieval_modes: dict[str, int] = defaultdict(int)
         stage_timing_samples: dict[str, list[float]] = defaultdict(list)
@@ -340,11 +360,22 @@ def run_benchmark(
         memories_stored = 0
         lock = threading.Lock()
         rss_source = f"container:{container_name}" if container_name else "self_process"
-        resource_samples: list[dict[str, object]] = [_sample_resources(data_dir, container_name, memories_stored=0)]
+        resource_samples: list[dict[str, object]] = [
+            _sample_resources(data_dir, container_name, memories_stored=0)
+        ]
 
         def _do_one(rng: random.Random) -> None:
-            nonlocal total_requests, total_errors, sample_error, expected_chat_503, memories_stored
-            entry = rng.choice(tenant_keys) if tenant_keys else {"api_key": "", "tenant_id": "default"}
+            nonlocal \
+                total_requests, \
+                total_errors, \
+                sample_error, \
+                expected_chat_503, \
+                memories_stored
+            entry = (
+                rng.choice(tenant_keys)
+                if tenant_keys
+                else {"api_key": "", "tenant_id": "default"}
+            )
             headers = {"X-API-Key": entry["api_key"]} if entry.get("api_key") else {}
             base_q = rng.choice(_QUERIES)
             q = f"{base_q} #{uuid4().hex[:8]}" if unique_queries else base_q
@@ -396,7 +427,11 @@ def run_benchmark(
                     assert http_client is not None
                     resp = http_client.post(path, json=payload, headers=headers)
                 code_key = str(resp.status_code)
-                if endpoint == "POST /v1/chat" and not stub_chat and resp.status_code == 503:
+                if (
+                    endpoint == "POST /v1/chat"
+                    and not stub_chat
+                    and resp.status_code == 503
+                ):
                     ok = True
                     is_expected_chat_503 = True
                 else:
@@ -456,7 +491,12 @@ def run_benchmark(
                     window_errors[win] += 1
                     total_errors += 1
                     if sample_error is None:
-                        sample_error = {"endpoint": endpoint, "status": code_key, "window": win, "body": err_body}
+                        sample_error = {
+                            "endpoint": endpoint,
+                            "status": code_key,
+                            "window": win,
+                            "body": err_body,
+                        }
 
         start_time = time.monotonic()
         end_time = start_time + duration_seconds
@@ -467,7 +507,11 @@ def run_benchmark(
             while not stop_sampler.wait(interval):
                 with lock:
                     stored_now = memories_stored
-                resource_samples.append(_sample_resources(data_dir, container_name, memories_stored=stored_now))
+                resource_samples.append(
+                    _sample_resources(
+                        data_dir, container_name, memories_stored=stored_now
+                    )
+                )
 
         sampler_t = threading.Thread(target=_sampler, daemon=True)
         sampler_t.start()
@@ -476,13 +520,19 @@ def run_benchmark(
             rng = random.Random(1000 + worker_id)
             while time.monotonic() < end_time:
                 if mode == "ramp":
-                    progress = (time.monotonic() - start_time) / max(duration_seconds, 1.0)
+                    progress = (time.monotonic() - start_time) / max(
+                        duration_seconds, 1.0
+                    )
                     if worker_id >= max(1, int(round(workers * max(0.2, progress)))):
                         time.sleep(0.05)
                         continue
                 elif mode == "spike":
                     elapsed = time.monotonic() - start_time
-                    in_spike = (0.35 * duration_seconds) <= elapsed <= (0.65 * duration_seconds)
+                    in_spike = (
+                        (0.35 * duration_seconds)
+                        <= elapsed
+                        <= (0.65 * duration_seconds)
+                    )
                     if not in_spike and worker_id >= max(1, workers // 4):
                         time.sleep(0.05)
                         continue
@@ -497,7 +547,9 @@ def run_benchmark(
         sampler_t.join(timeout=5)
         with lock:
             stored_final = memories_stored
-        resource_samples.append(_sample_resources(data_dir, container_name, memories_stored=stored_final))
+        resource_samples.append(
+            _sample_resources(data_dir, container_name, memories_stored=stored_final)
+        )
         if http_client is not None:
             http_client.close()
 
@@ -555,11 +607,19 @@ def run_benchmark(
             )
         except AssertionError as exc:
             gate_failures.append(str(exc))
-            vals = [float(s["rss_mb"]) for s in resource_samples if float(s.get("rss_mb", -1.0)) > 0]
+            vals = [
+                float(s["rss_mb"])
+                for s in resource_samples
+                if float(s.get("rss_mb", -1.0)) > 0
+            ]
             first_mb = vals[0] if vals else None
             baseline_mb = (vals[1] if len(vals) >= 4 else vals[0]) if vals else None
             last_mb = vals[-1] if vals else None
-            growth_mb = round(last_mb - baseline_mb, 2) if (last_mb is not None and baseline_mb is not None) else None
+            growth_mb = (
+                round(last_mb - baseline_mb, 2)
+                if (last_mb is not None and baseline_mb is not None)
+                else None
+            )
             growth_pct = (
                 round((growth_mb / max(baseline_mb, 1e-6)) * 100.0, 2)
                 if (growth_mb is not None and baseline_mb is not None)
@@ -568,7 +628,9 @@ def run_benchmark(
             rss_summary = {
                 "source": rss_source,
                 "first_mb": round(first_mb, 2) if first_mb is not None else None,
-                "baseline_mb": round(baseline_mb, 2) if baseline_mb is not None else None,
+                "baseline_mb": round(baseline_mb, 2)
+                if baseline_mb is not None
+                else None,
                 "last_mb": round(last_mb, 2) if last_mb is not None else None,
                 "max_mb": round(max(vals), 2) if vals else None,
                 "growth_mb": growth_mb,
@@ -658,13 +720,20 @@ def run_benchmark(
                     "p50_ms": _percentile(b["all"], 50),  # type: ignore[arg-type]
                     "p95_ms": _percentile(b["all"], 95),  # type: ignore[arg-type]
                     "p99_ms": _percentile(b["all"], 99),  # type: ignore[arg-type]
-                    "endpoint_p95_ms": {ep: _percentile(vs, 95) for ep, vs in sorted(b["by_ep"].items())},  # type: ignore[union-attr]
-                    "stage_timings_p95_ms": {sk: _percentile(vs, 95) for sk, vs in sorted(b["stages"].items())},  # type: ignore[union-attr]
+                    "endpoint_p95_ms": {
+                        ep: _percentile(vs, 95) for ep, vs in sorted(b["by_ep"].items())
+                    },  # type: ignore[union-attr]
+                    "stage_timings_p95_ms": {
+                        sk: _percentile(vs, 95)
+                        for sk, vs in sorted(b["stages"].items())
+                    },  # type: ignore[union-attr]
                 }
                 for idx, b in sorted(interval_buckets.items())
             ],
             "status_codes": dict(status_codes),
-            "status_codes_by_endpoint": {k: dict(v) for k, v in sorted(status_codes_by_ep.items())},
+            "status_codes_by_endpoint": {
+                k: dict(v) for k, v in sorted(status_codes_by_ep.items())
+            },
             "sample_error": sample_error,
             "embedding_cache": cache_info,
             "endpoints": per_endpoint,
@@ -676,7 +745,9 @@ def run_benchmark(
             out_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 
         if gate_failures:
-            raise AssertionError("Load benchmark gate failure(s):\n- " + "\n- ".join(gate_failures))
+            raise AssertionError(
+                "Load benchmark gate failure(s):\n- " + "\n- ".join(gate_failures)
+            )
         return result
     finally:
         if client is not None:
@@ -694,7 +765,9 @@ def run_benchmark(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run Phase 6 load benchmark")
-    parser.add_argument("--mode", choices=["smoke", "steady", "ramp", "spike", "soak"], default="steady")
+    parser.add_argument(
+        "--mode", choices=["smoke", "steady", "ramp", "spike", "soak"], default="steady"
+    )
     parser.add_argument("--duration", type=float, default=15.0)
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--seed-memories", type=int, default=10_000)

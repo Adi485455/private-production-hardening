@@ -62,9 +62,8 @@ class ObjectStore:
     def _path_for(self, content_hash: str, *, tenant_id: str = "default") -> Path:
         """Resolve a valid SHA-256 hash and tenant_id to its object path."""
         tenant = self._validate_tenant_id(tenant_id)
-        if (
-            len(content_hash) != 64
-            or any(c not in "0123456789abcdef" for c in content_hash)
+        if len(content_hash) != 64 or any(
+            c not in "0123456789abcdef" for c in content_hash
         ):
             raise ValueError("Invalid SHA-256 content hash")
 
@@ -111,9 +110,7 @@ class ObjectStore:
         try:
             content = path.read_bytes()
         except FileNotFoundError as exc:
-            raise KeyError(
-                f"Object not found: {content_hash}"
-            ) from exc
+            raise KeyError(f"Object not found: {content_hash}") from exc
 
         actual_hash = self.content_hash(content)
 
@@ -141,14 +138,17 @@ class ObjectStore:
                     if not obj_file.is_file() or obj_file.name.startswith("."):
                         continue
                     candidate = prefix_dir.name + obj_file.name
-                    if len(candidate) == 64 and all(c in "0123456789abcdef" for c in candidate):
+                    if len(candidate) == 64 and all(
+                        c in "0123456789abcdef" for c in candidate
+                    ):
                         pairs.add((tenant_dir.name, candidate))
         return pairs
 
     def list_hashes(self, *, tenant_id: str | None = None) -> set[str]:
         """Return all valid SHA-256 object hashes (all tenants or one tenant)."""
         return {
-            h for (t, h) in self.list_tenant_hashes()
+            h
+            for (t, h) in self.list_tenant_hashes()
             if tenant_id is None or t == tenant_id
         }
 
@@ -160,17 +160,25 @@ class ObjectStore:
     ) -> int:
         """Delete unreferenced blobs older than min_age_seconds (default 3600s)."""
         if min_age_seconds is None:
-            min_age_seconds = float(os.getenv("MEMORY_OBJECT_GC_MIN_AGE_SECONDS", "3600"))
+            min_age_seconds = float(
+                os.getenv("MEMORY_OBJECT_GC_MIN_AGE_SECONDS", "3600")
+            )
         if min_age_seconds < 0:
             raise ValueError("min_age_seconds must be non-negative")
         now = time.time()
         deleted = 0
         for tenant_id, content_hash in self.list_tenant_hashes():
-            if content_hash in referenced_hashes or (tenant_id, content_hash) in referenced_hashes:
+            if (
+                content_hash in referenced_hashes
+                or (tenant_id, content_hash) in referenced_hashes
+            ):
                 continue
             path = self._path_for(content_hash, tenant_id=tenant_id)
             try:
-                if min_age_seconds > 0.0 and (now - path.stat().st_mtime) < min_age_seconds:
+                if (
+                    min_age_seconds > 0.0
+                    and (now - path.stat().st_mtime) < min_age_seconds
+                ):
                     continue
                 path.unlink(missing_ok=True)
                 deleted += 1

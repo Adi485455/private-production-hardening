@@ -18,7 +18,9 @@ class CircuitOpenError(RuntimeError):
     """Raised when an outbound call is rejected because its circuit breaker is open."""
 
     def __init__(self, name: str, retry_after_seconds: float) -> None:
-        super().__init__(f"Circuit breaker {name!r} is open (retry after {retry_after_seconds:.1f}s)")
+        super().__init__(
+            f"Circuit breaker {name!r} is open (retry after {retry_after_seconds:.1f}s)"
+        )
         self.name = name
         self.retry_after_seconds = retry_after_seconds
 
@@ -35,7 +37,9 @@ class CircuitBreaker:
     ) -> None:
         self.name = name
         self.failure_threshold = (
-            failure_threshold if failure_threshold is not None else configured_cb_failure_threshold()
+            failure_threshold
+            if failure_threshold is not None
+            else configured_cb_failure_threshold()
         )
         self.recovery_timeout_seconds = (
             recovery_timeout_seconds
@@ -51,7 +55,9 @@ class CircuitBreaker:
     def state(self) -> str:
         with self._lock:
             if self._state == "open":
-                if (time.monotonic() - self._opened_at) >= self.recovery_timeout_seconds:
+                if (
+                    time.monotonic() - self._opened_at
+                ) >= self.recovery_timeout_seconds:
                     self._state = "half_open"
             return self._state
 
@@ -59,7 +65,11 @@ class CircuitBreaker:
         with self._lock:
             current = self.state
             if current == "open":
-                remaining = max(0.1, self.recovery_timeout_seconds - (time.monotonic() - self._opened_at))
+                remaining = max(
+                    0.1,
+                    self.recovery_timeout_seconds
+                    - (time.monotonic() - self._opened_at),
+                )
                 raise CircuitOpenError(self.name, remaining)
 
     def record_success(self) -> None:
@@ -70,13 +80,19 @@ class CircuitBreaker:
     def record_failure(self) -> None:
         with self._lock:
             self._failure_count += 1
-            if self._state == "half_open" or self._failure_count >= self.failure_threshold:
+            if (
+                self._state == "half_open"
+                or self._failure_count >= self.failure_threshold
+            ):
                 self._state = "open"
                 self._opened_at = time.monotonic()
                 try:
                     from memory_engine.api.observability import METRICS
 
-                    METRICS.inc("circuit_breaker_state_changes_total", {"breaker": self.name, "state": "open"})
+                    METRICS.inc(
+                        "circuit_breaker_state_changes_total",
+                        {"breaker": self.name, "state": "open"},
+                    )
                 except Exception:
                     pass
                 logger.warning(
@@ -120,7 +136,7 @@ def retry_with_backoff(
             if not is_transient_error(exc):
                 raise
             if attempt + 1 < max_attempts:
-                delay = min(max_delay_seconds, base_delay_seconds * (2 ** attempt))
+                delay = min(max_delay_seconds, base_delay_seconds * (2**attempt))
                 jitter = random.uniform(0.0, delay * 0.5)
                 time.sleep(delay + jitter)
 
@@ -224,12 +240,38 @@ def is_transient_error(exc: BaseException) -> bool:
         if 400 <= status_code < 500:
             return False
     cls_name = type(exc).__name__.lower()
-    if any(tok in cls_name for tok in ("timeout", "connecterror", "networkerror", "connectionerror", "ratelimit", "toomanyrequests")):
+    if any(
+        tok in cls_name
+        for tok in (
+            "timeout",
+            "connecterror",
+            "networkerror",
+            "connectionerror",
+            "ratelimit",
+            "toomanyrequests",
+        )
+    ):
         return True
     msg = str(exc).lower()
-    if any(tok in msg for tok in ("timeout", "timed out", "connection reset", "temporarily unavailable", "503", "502", "504", "429", "rate limit")):
+    if any(
+        tok in msg
+        for tok in (
+            "timeout",
+            "timed out",
+            "connection reset",
+            "temporarily unavailable",
+            "503",
+            "502",
+            "504",
+            "429",
+            "rate limit",
+        )
+    ):
         return True
-    if any(tok in msg for tok in ("400", "401", "403", "404", "422", "invalid api key", "bad request")):
+    if any(
+        tok in msg
+        for tok in ("400", "401", "403", "404", "422", "invalid api key", "bad request")
+    ):
         return False
     return False
 
@@ -254,7 +296,7 @@ def retry_sqlite_locked(
                 raise
             last_exc = exc
             if attempt + 1 < max_attempts:
-                delay = min(max_delay_seconds, base_delay_seconds * (2 ** attempt))
+                delay = min(max_delay_seconds, base_delay_seconds * (2**attempt))
                 time.sleep(delay + random.uniform(0.0, delay * 0.5))
             else:
                 try:

@@ -14,7 +14,9 @@ from memory_engine.storage.persistent_memory_service import PersistentMemoryServ
 from memory_engine.storage.sqlite_memory_repository import SQLiteMemoryRepository
 
 
-def test_completed_tombstone_clears_pending_hashes_and_contains_only_metadata(tmp_path: Path) -> None:
+def test_completed_tombstone_clears_pending_hashes_and_contains_only_metadata(
+    tmp_path: Path,
+) -> None:
     db_path = tmp_path / "memories.sqlite3"
     repo = SQLiteMemoryRepository(db_path)
     obj = ObjectStore(tmp_path / "objects")
@@ -56,7 +58,9 @@ def test_completed_tombstone_clears_pending_hashes_and_contains_only_metadata(tm
     assert row["reason"] == "user_request"
 
 
-def test_pii_redaction_on_create_superseding_and_consistent_normalized_hash(tmp_path: Path, monkeypatch) -> None:
+def test_pii_redaction_on_create_superseding_and_consistent_normalized_hash(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.setenv("MEMORY_PII_REDACTION_ENABLED", "true")
     db_path = tmp_path / "memories.sqlite3"
     repo = SQLiteMemoryRepository(db_path)
@@ -94,7 +98,9 @@ def test_pii_redaction_on_create_superseding_and_consistent_normalized_hash(tmp_
     assert stored_hash == normalize_content_hash("Updated email is [REDACTED_EMAIL]")
 
 
-def test_erase_lineage_reports_dream_relationship_linked_memories(tmp_path: Path) -> None:
+def test_erase_lineage_reports_dream_relationship_linked_memories(
+    tmp_path: Path,
+) -> None:
     db_path = tmp_path / "memories.sqlite3"
     repo = SQLiteMemoryRepository(db_path)
     svc = PersistentMemoryService(repo)

@@ -87,7 +87,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from memory_engine.decision import JEVAction, TypeSafeJEVAdapter
+from memory_engine.decision import TypeSafeJEVAdapter
 
 
 def _fake_response(
@@ -189,6 +189,7 @@ def test_typesafe_adapter_rejects_unknown_action(monkeypatch):
 
 def test_typesafe_adapter_propagates_provider_errors(monkeypatch):
     pytest.importorskip("typesafe_sdk")
+
     def create_client(**kwargs):
         return _FakeTypeSafeClient(
             error=RuntimeError("simulated provider failure"),

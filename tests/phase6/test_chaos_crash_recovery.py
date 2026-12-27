@@ -38,11 +38,15 @@ class FailingVectorIndex:
         raise RuntimeError("Qdrant unavailable")
 
 
-def test_poison_job_dead_letters_and_reconcile_recovers_after_qdrant_returns(tmp_path, monkeypatch):
+def test_poison_job_dead_letters_and_reconcile_recovers_after_qdrant_returns(
+    tmp_path, monkeypatch
+):
     monkeypatch.setenv("MEMORY_INDEX_SYNC_MAX_ATTEMPTS", "3")
     root = tmp_path / "dead_letter"
     repo = SQLiteMemoryRepository(root / "memories.sqlite3")
-    ev = EvidenceRegistry(root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo
+    )
     graph = EmbeddedGraphIndex()
     failing_sync = IndexSynchronizer(
         canonical_source=repo,
@@ -53,7 +57,9 @@ def test_poison_job_dead_letters_and_reconcile_recovers_after_qdrant_returns(tmp
     service = PersistentMemoryService(repo, index_synchronizer=failing_sync)
     orch = MemoryOrchestrator(service, ev)
 
-    res = orch.process("Memory written during Qdrant outage", source="test", scope="user")
+    res = orch.process(
+        "Memory written during Qdrant outage", source="test", scope="user"
+    )
     assert res.memory is not None
 
     # Initial sync failed once (attempts=1); fail 2 more times -> dead_letter at attempts=3
@@ -93,11 +99,17 @@ def test_poison_job_dead_letters_and_reconcile_recovers_after_qdrant_returns(tmp
 def _chaos_writer_process(db_dir: str, progress_queue) -> None:
     root = Path(db_dir)
     repo = SQLiteMemoryRepository(root / "memories.sqlite3")
-    ev = EvidenceRegistry(root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo
+    )
     service = PersistentMemoryService(repo)
     orch = MemoryOrchestrator(service, ev)
     for i in range(100):
-        orch.process(f"Alpha{i} Bravo{i} Charlie{i} Delta{i} Echo{i}", source="chaos", scope="chaos")
+        orch.process(
+            f"Alpha{i} Bravo{i} Charlie{i} Delta{i} Echo{i}",
+            source="chaos",
+            scope="chaos",
+        )
         if i == 5:
             progress_queue.put("ready_for_kill")
         time.sleep(0.01)

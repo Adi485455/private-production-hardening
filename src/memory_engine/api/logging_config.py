@@ -25,7 +25,12 @@ def redact_secrets(text: str) -> str:
         else:
             out = pattern.sub("[REDACTED]", out)
 
-    for env_name in ("GEMINI_API_KEY", "GROQ_API_KEY", "TYPESAFE_API_KEY", "MEMORY_KEY_PEPPER"):
+    for env_name in (
+        "GEMINI_API_KEY",
+        "GROQ_API_KEY",
+        "TYPESAFE_API_KEY",
+        "MEMORY_KEY_PEPPER",
+    ):
         secret = os.getenv(env_name, "").strip()
         if secret and len(secret) >= 6:
             out = out.replace(secret, "[REDACTED]")
@@ -43,8 +48,7 @@ class RedactingFilter(logging.Filter):
         if record.args:
             if isinstance(record.args, tuple):
                 record.args = tuple(
-                    redact_secrets(a) if isinstance(a, str) else a
-                    for a in record.args
+                    redact_secrets(a) if isinstance(a, str) else a for a in record.args
                 )
             elif isinstance(record.args, dict):
                 record.args = {

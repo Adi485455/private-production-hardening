@@ -80,8 +80,7 @@ class DreamResultStore:
                 if existing is not None:
                     if existing["payload_json"] != serialized:
                         raise ValueError(
-                            f"A different result already exists for job: "
-                            f"{job_id}"
+                            f"A different result already exists for job: {job_id}"
                         )
 
                     connection.commit()

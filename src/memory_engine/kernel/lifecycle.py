@@ -36,8 +36,7 @@ def transition(
 
     if not can_transition(current, target):
         raise ValueError(
-            f"Invalid memory lifecycle transition: "
-            f"{current.value} -> {target.value}"
+            f"Invalid memory lifecycle transition: {current.value} -> {target.value}"
         )
 
     return target

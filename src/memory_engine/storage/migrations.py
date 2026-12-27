@@ -52,7 +52,10 @@ def configured_busy_timeout_ms() -> int:
 
 def configured_integrity_check() -> bool:
     return os.getenv("MEMORY_SQLITE_INTEGRITY_CHECK", "true").strip().lower() in {
-        "1", "true", "yes", "on",
+        "1",
+        "true",
+        "yes",
+        "on",
     }
 
 
@@ -64,7 +67,9 @@ def apply_sqlite_pragmas(connection: sqlite3.Connection) -> None:
     connection.execute(f"PRAGMA synchronous = {configured_synchronous_mode()}")
 
 
-def run_migrations(connection: sqlite3.Connection, *, check_integrity: bool = False) -> int:
+def run_migrations(
+    connection: sqlite3.Connection, *, check_integrity: bool = False
+) -> int:
     """Apply pending schema migrations and fail fast on newer schemas."""
     connection.execute("PRAGMA journal_mode = WAL")
     apply_sqlite_pragmas(connection)
@@ -85,7 +90,9 @@ def run_migrations(connection: sqlite3.Connection, *, check_integrity: bool = Fa
         """
     )
 
-    row = connection.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").fetchone()
+    row = connection.execute(
+        "SELECT COALESCE(MAX(version), 0) FROM schema_migrations"
+    ).fetchone()
     current_version = int(row[0]) if row else 0
 
     if current_version > LATEST_SCHEMA_VERSION:
@@ -100,7 +107,9 @@ def run_migrations(connection: sqlite3.Connection, *, check_integrity: bool = Fa
 
     if current_version < 2:
         _apply_v2(connection)
-        _record_migration(connection, 2, "atomic_evidence_dedup_idempotency_and_indexes")
+        _record_migration(
+            connection, 2, "atomic_evidence_dedup_idempotency_and_indexes"
+        )
 
     if current_version < 3:
         _apply_v3(connection)
@@ -224,9 +233,13 @@ def _apply_v2(connection: sqlite3.Connection) -> None:
     # 1. Add indexed columns to memories & backfill from existing record_json
     mem_cols = _column_names(connection, "memories")
     if "scope" not in mem_cols:
-        connection.execute("ALTER TABLE memories ADD COLUMN scope TEXT NOT NULL DEFAULT 'user'")
+        connection.execute(
+            "ALTER TABLE memories ADD COLUMN scope TEXT NOT NULL DEFAULT 'user'"
+        )
     if "status" not in mem_cols:
-        connection.execute("ALTER TABLE memories ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
+        connection.execute(
+            "ALTER TABLE memories ADD COLUMN status TEXT NOT NULL DEFAULT 'active'"
+        )
     if "normalized_hash" not in mem_cols:
         connection.execute("ALTER TABLE memories ADD COLUMN normalized_hash TEXT")
 
@@ -261,7 +274,11 @@ def _apply_v2(connection: sqlite3.Connection) -> None:
             data["updated_at"] = now_iso
             connection.execute(
                 "UPDATE memories SET version = ?, status = 'archived', record_json = ? WHERE memory_id = ?",
-                (new_ver, json.dumps(data, ensure_ascii=False, sort_keys=True), dup_mid),
+                (
+                    new_ver,
+                    json.dumps(data, ensure_ascii=False, sort_keys=True),
+                    dup_mid,
+                ),
             )
             ev_id = str(uuid4())
             ev_json = json.dumps(
@@ -272,7 +289,9 @@ def _apply_v2(connection: sqlite3.Connection) -> None:
                     "memory_version": new_ver,
                     "occurred_at": now_iso,
                     "operation_id": "migration_v2_dedup",
-                    "metadata": {"reason": "duplicate_active_memory_archived_by_migration"},
+                    "metadata": {
+                        "reason": "duplicate_active_memory_archived_by_migration"
+                    },
                 },
                 ensure_ascii=False,
                 sort_keys=True,
@@ -383,7 +402,9 @@ def _apply_v4(connection: sqlite3.Connection) -> None:
     for table in ("memories", "entities", "domain_events", "dream_relationships"):
         cols = _column_names(connection, table)
         if "tenant_id" not in cols:
-            connection.execute(f"ALTER TABLE {table} ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'default'")
+            connection.execute(
+                f"ALTER TABLE {table} ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'default'"
+            )
 
     connection.execute("DROP INDEX IF EXISTS idx_memories_active_dedup")
     connection.execute(
@@ -501,13 +522,21 @@ def _apply_v8(connection: sqlite3.Connection) -> None:
     """Add durable status, reason, and affected_ids_json columns to erasure_tombstones."""
     cols = _column_names(connection, "erasure_tombstones")
     if "status" not in cols:
-        connection.execute("ALTER TABLE erasure_tombstones ADD COLUMN status TEXT NOT NULL DEFAULT 'completed'")
+        connection.execute(
+            "ALTER TABLE erasure_tombstones ADD COLUMN status TEXT NOT NULL DEFAULT 'completed'"
+        )
     if "reason" not in cols:
-        connection.execute("ALTER TABLE erasure_tombstones ADD COLUMN reason TEXT NOT NULL DEFAULT 'user_request'")
+        connection.execute(
+            "ALTER TABLE erasure_tombstones ADD COLUMN reason TEXT NOT NULL DEFAULT 'user_request'"
+        )
     if "affected_ids_json" not in cols:
-        connection.execute("ALTER TABLE erasure_tombstones ADD COLUMN affected_ids_json TEXT NOT NULL DEFAULT '[]'")
+        connection.execute(
+            "ALTER TABLE erasure_tombstones ADD COLUMN affected_ids_json TEXT NOT NULL DEFAULT '[]'"
+        )
     if "pending_hashes_json" not in cols:
-        connection.execute("ALTER TABLE erasure_tombstones ADD COLUMN pending_hashes_json TEXT NOT NULL DEFAULT '[]'")
+        connection.execute(
+            "ALTER TABLE erasure_tombstones ADD COLUMN pending_hashes_json TEXT NOT NULL DEFAULT '[]'"
+        )
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_erasure_tombstones_status ON erasure_tombstones(status)"
     )
@@ -518,7 +547,7 @@ def _extract_tenant_from_principal(principal_id: str) -> str:
     """Best-effort tenant_id extraction from legacy idempotency principal_id values."""
     if not principal_id.startswith("tenant:"):
         return "default"
-    rest = principal_id[len("tenant:"):]
+    rest = principal_id[len("tenant:") :]
     if rest.endswith(":anonymous"):
         return rest[: -len(":anonymous")] or "default"
     if ":key:" in rest:

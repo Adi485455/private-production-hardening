@@ -16,14 +16,22 @@ def _default_db_path() -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Manage Cognitive Memory Engine API keys")
-    parser.add_argument("--db", default=None, help="Path to SQLite DB (default: MEMORY_DATA_DIR/memories.sqlite3)")
+    parser = argparse.ArgumentParser(
+        description="Manage Cognitive Memory Engine API keys"
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite DB (default: MEMORY_DATA_DIR/memories.sqlite3)",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     c = sub.add_parser("create", help="Create a new API key")
     c.add_argument("--tenant", required=True)
     c.add_argument("--name", required=True)
-    c.add_argument("--scopes", default="read,write", help="Comma-separated: read,write,admin")
+    c.add_argument(
+        "--scopes", default="read,write", help="Comma-separated: read,write,admin"
+    )
 
     l = sub.add_parser("list", help="List API keys")
     l.add_argument("--tenant", default=None)
@@ -43,7 +51,9 @@ def main(argv: list[str] | None = None) -> int:
             name=args.name,
             scopes=args.scopes.split(","),
         )
-        print(json.dumps({"key_id": key_id, "raw_key": raw_key, "tenant_id": args.tenant}))
+        print(
+            json.dumps({"key_id": key_id, "raw_key": raw_key, "tenant_id": args.tenant})
+        )
         return 0
     if args.command == "list":
         print(json.dumps(store.list_keys(tenant_id=args.tenant), indent=2))

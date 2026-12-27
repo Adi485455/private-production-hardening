@@ -14,7 +14,7 @@ from typing import Any
 
 from memory_engine.formation.extractor import EntityExtractor
 from memory_engine.kernel.ids import MemoryId
-from memory_engine.kernel.models import MemoryStatus
+from memory_engine.kernel.models import Memory, MemoryStatus
 from memory_engine.resilience import (
     CircuitBreaker,
     CircuitOpenError,
@@ -28,7 +28,9 @@ from memory_engine.resilience import (
 logger = logging.getLogger(__name__)
 
 _STAGE_BREAKERS: dict[str, CircuitBreaker] = {}
-_RETRIEVAL_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="retrieval-io")
+_RETRIEVAL_EXECUTOR = ThreadPoolExecutor(
+    max_workers=8, thread_name_prefix="retrieval-io"
+)
 _RETRIEVAL_QUEUE_SEM = threading.BoundedSemaphore(16)
 
 
@@ -159,18 +161,31 @@ class RetrievalEngine:
                         "limit": candidate_limit,
                         "score_threshold": score_threshold,
                     }
-                    if "tenant_id" in inspect.signature(self.vector_index.search).parameters:
+                    if (
+                        "tenant_id"
+                        in inspect.signature(self.vector_index.search).parameters
+                    ):
                         vec_kwargs["tenant_id"] = tenant_id
+
                     def _run_vec():
                         res = self.vector_index.search(query, **vec_kwargs)
                         emb_svc = getattr(self.vector_index, "embedding_service", None)
-                        t_emb = emb_svc.last_timings_ms() if emb_svc is not None and hasattr(emb_svc, "last_timings_ms") else None
+                        t_emb = (
+                            emb_svc.last_timings_ms()
+                            if emb_svc is not None
+                            and hasattr(emb_svc, "last_timings_ms")
+                            else None
+                        )
                         return res, t_emb
 
                     seeds, emb_t = _submit_bounded(_run_vec, timeout=stage_timeout)
                     if isinstance(emb_t, dict):
-                        timings_ms["embed_lock_wait_ms"] = float(emb_t.get("embed_lock_wait_ms", 0.0))
-                        timings_ms["embed_encode_ms"] = float(emb_t.get("embed_encode_ms", 0.0))
+                        timings_ms["embed_lock_wait_ms"] = float(
+                            emb_t.get("embed_lock_wait_ms", 0.0)
+                        )
+                        timings_ms["embed_encode_ms"] = float(
+                            emb_t.get("embed_encode_ms", 0.0)
+                        )
                     vec_cb.record_success()
                     vector_ok = True
                     for idx, row in enumerate(seeds, start=1):
@@ -191,8 +206,12 @@ class RetrievalEngine:
                     else:
                         if is_transient_error(exc):
                             vec_cb.record_failure()
-                        degraded_reasons.append(f"vector_unavailable:{type(exc).__name__}")
-                    logger.warning("Vector search degraded to fallback (%s)", type(exc).__name__)
+                        degraded_reasons.append(
+                            f"vector_unavailable:{type(exc).__name__}"
+                        )
+                    logger.warning(
+                        "Vector search degraded to fallback (%s)", type(exc).__name__
+                    )
             timings_ms["vector_ms"] = round((time.perf_counter() - t_vec) * 1000.0, 3)
 
         # 2. Graph expansion (bounded timeout + circuit breaker)
@@ -205,32 +224,64 @@ class RetrievalEngine:
             if stage_timeout <= 0:
                 degraded_reasons.append("timeout:graph")
             else:
+
                 def _run_graph() -> dict[str, int]:
                     scores: dict[str, float] = {}
                     seed_ids = list(vector_ranks.keys())[:10]
                     if seed_ids:
-                        exp_kwargs: dict[str, Any] = {"scope": scope, "limit": candidate_limit}
-                        if "tenant_id" in inspect.signature(self.graph_index.expand_from_memories).parameters:
+                        exp_kwargs: dict[str, Any] = {
+                            "scope": scope,
+                            "limit": candidate_limit,
+                        }
+                        if (
+                            "tenant_id"
+                            in inspect.signature(
+                                self.graph_index.expand_from_memories
+                            ).parameters
+                        ):
                             exp_kwargs["tenant_id"] = tenant_id
-                        for idx, row in enumerate(self.graph_index.expand_from_memories(seed_ids, **exp_kwargs)):
+                        for idx, row in enumerate(
+                            self.graph_index.expand_from_memories(
+                                seed_ids, **exp_kwargs
+                            )
+                        ):
                             mid = str(row.get("memory_id") or "")
                             if not mid:
                                 continue
-                            sc = float(row["graph_score"]) if "graph_score" in row else float(candidate_limit - idx)
+                            sc = (
+                                float(row["graph_score"])
+                                if "graph_score" in row
+                                else float(candidate_limit - idx)
+                            )
                             if mid not in scores or sc > scores[mid]:
                                 scores[mid] = sc
                     if hasattr(self.graph_index, "search_related_memories"):
-                        query_entities = self.entity_extractor.extract(query, scope=scope, tenant_id=tenant_id)
-                        rel_params = inspect.signature(self.graph_index.search_related_memories).parameters
+                        query_entities = self.entity_extractor.extract(
+                            query, scope=scope, tenant_id=tenant_id
+                        )
+                        rel_params = inspect.signature(
+                            self.graph_index.search_related_memories
+                        ).parameters
                         for ent in query_entities:
-                            rel_kwargs: dict[str, Any] = {"scope": scope, "limit": limit}
+                            rel_kwargs: dict[str, Any] = {
+                                "scope": scope,
+                                "limit": limit,
+                            }
                             if "tenant_id" in rel_params:
                                 rel_kwargs["tenant_id"] = tenant_id
-                            for idx, row in enumerate(self.graph_index.search_related_memories(str(ent.entity_id), **rel_kwargs)):
+                            for idx, row in enumerate(
+                                self.graph_index.search_related_memories(
+                                    str(ent.entity_id), **rel_kwargs
+                                )
+                            ):
                                 mid = str(row.get("memory_id") or "")
                                 if not mid:
                                     continue
-                                sc = float(row["graph_score"]) if "graph_score" in row else float(limit - idx)
+                                sc = (
+                                    float(row["graph_score"])
+                                    if "graph_score" in row
+                                    else float(limit - idx)
+                                )
                                 if mid not in scores or sc > scores[mid]:
                                     scores[mid] = sc
                     # Competition ranking: equal graph evidence receives equal graph rank so
@@ -254,7 +305,9 @@ class RetrievalEngine:
                 except FuturesTimeoutError:
                     graph_cb.record_failure()
                     degraded_reasons.append("timeout:graph")
-                    logger.warning("Graph expansion timed out after %.2fs", stage_timeout)
+                    logger.warning(
+                        "Graph expansion timed out after %.2fs", stage_timeout
+                    )
                 except CircuitOpenError:
                     degraded_reasons.append("circuit_open:graph")
                 except Exception as exc:
@@ -264,7 +317,9 @@ class RetrievalEngine:
                     else:
                         if is_transient_error(exc):
                             graph_cb.record_failure()
-                        degraded_reasons.append(f"graph_unavailable:{type(exc).__name__}")
+                        degraded_reasons.append(
+                            f"graph_unavailable:{type(exc).__name__}"
+                        )
                     logger.warning("Graph expansion degraded (%s)", type(exc).__name__)
             timings_ms["graph_ms"] = round((time.perf_counter() - t_graph) * 1000.0, 3)
 
@@ -284,13 +339,19 @@ class RetrievalEngine:
                 if mem.scope != scope or mem.status != MemoryStatus.ACTIVE:
                     continue
                 if as_of is not None:
-                    created = mem.created_at if mem.created_at.tzinfo else mem.created_at.replace(tzinfo=UTC)
+                    created = (
+                        mem.created_at
+                        if mem.created_at.tzinfo
+                        else mem.created_at.replace(tzinfo=UTC)
+                    )
                     if created > as_of:
                         continue
                 m_tokens = set(mem.content.casefold().split())
                 overlap = len(q_tokens & m_tokens)
                 if overlap > 0:
-                    scored_fallback.append((overlap / max(len(q_tokens), 1), str(mem.memory_id)))
+                    scored_fallback.append(
+                        (overlap / max(len(q_tokens), 1), str(mem.memory_id))
+                    )
             scored_fallback.sort(reverse=True)
             for idx, (sc, mid) in enumerate(scored_fallback[:limit], start=1):
                 vector_ranks[mid] = idx
@@ -332,10 +393,18 @@ class RetrievalEngine:
                 except (KeyError, ValueError):
                     continue
 
-            if memory.tenant_id != tenant_id or memory.status != MemoryStatus.ACTIVE or memory.scope != scope:
+            if (
+                memory.tenant_id != tenant_id
+                or memory.status != MemoryStatus.ACTIVE
+                or memory.scope != scope
+            ):
                 continue
             if as_of is not None:
-                created = memory.created_at if memory.created_at.tzinfo else memory.created_at.replace(tzinfo=UTC)
+                created = (
+                    memory.created_at
+                    if memory.created_at.tzinfo
+                    else memory.created_at.replace(tzinfo=UTC)
+                )
                 if created > as_of:
                     continue
             if memory.valid_until is not None and memory.valid_until < now:
@@ -351,11 +420,16 @@ class RetrievalEngine:
             # Blend normalized RRF with semantic score and memory salience
             raw_v = vector_scores.get(mid, 0.0)
             combined_score = round(
-                (rrf_score * 30.0) + (0.45 * raw_v) + (0.10 * memory.importance) + (0.05 * memory.confidence),
+                (rrf_score * 30.0)
+                + (0.45 * raw_v)
+                + (0.10 * memory.importance)
+                + (0.05 * memory.confidence),
                 4,
             )
 
-            relation = "hybrid" if (v_rank and g_rank) else ("semantic" if v_rank else "graph")
+            relation = (
+                "hybrid" if (v_rank and g_rank) else ("semantic" if v_rank else "graph")
+            )
             scored_items.append(
                 (
                     combined_score,
@@ -385,9 +459,13 @@ class RetrievalEngine:
                 try:
                     ev = self.evidence_registry.get(ev_id)
                     if get_content_for is not None:
-                        content = get_content_for(ev, tenant_id=tenant_id).decode("utf-8")
+                        content = get_content_for(ev, tenant_id=tenant_id).decode(
+                            "utf-8"
+                        )
                     else:
-                        content = self.evidence_registry.get_content(ev_id).decode("utf-8")
+                        content = self.evidence_registry.get_content(ev_id).decode(
+                            "utf-8"
+                        )
                     evidence_items.append(
                         {
                             "evidence_id": str(ev.evidence_id),
@@ -455,7 +533,9 @@ class RetrievalEngine:
         raw_tokens = max(1, all_scope_chars // 4)
         ctx_tokens = max(0, len(context) // 4)
         timings_ms["ranking_ms"] = round((time.perf_counter() - t_rank) * 1000.0, 3)
-        timings_ms["total_ms"] = round((time.perf_counter() - t_total_start) * 1000.0, 3)
+        timings_ms["total_ms"] = round(
+            (time.perf_counter() - t_total_start) * 1000.0, 3
+        )
 
         try:
             from memory_engine.api.observability import METRICS
@@ -486,9 +566,13 @@ class RetrievalEngine:
         return mem
 
     def _list_tenant_memories(self, tenant_id: str) -> tuple[Any, ...]:
-        if "tenant_id" in inspect.signature(self.memory_service.list_memories).parameters:
+        if (
+            "tenant_id"
+            in inspect.signature(self.memory_service.list_memories).parameters
+        ):
             return self.memory_service.list_memories(tenant_id=tenant_id)
         return tuple(
-            m for m in self.memory_service.list_memories()
+            m
+            for m in self.memory_service.list_memories()
             if getattr(m, "tenant_id", "default") == tenant_id
         )

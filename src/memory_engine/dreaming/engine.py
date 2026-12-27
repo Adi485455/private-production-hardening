@@ -31,7 +31,7 @@ class DreamEngine:
             started_at=datetime.now(UTC),
             attempt=job.attempt + 1,
             error=None,
-    )
+        )
 
     def complete_job(
         self,

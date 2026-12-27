@@ -22,7 +22,9 @@ _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 def _sanitize_untrusted(text: str, max_chars: int = 800) -> str:
     cleaned = _CONTROL_CHARS_RE.sub("", text)
-    cleaned = cleaned.replace("</untrusted_data>", "[/untrusted_data]").replace("<untrusted_data>", "[untrusted_data]")
+    cleaned = cleaned.replace("</untrusted_data>", "[/untrusted_data]").replace(
+        "<untrusted_data>", "[untrusted_data]"
+    )
     return cleaned[:max_chars] + ("..." if len(cleaned) > max_chars else "")
 
 
@@ -58,10 +60,18 @@ class GeminiJEVAdapter:
         try:
             from google import genai
 
-            timeout_ms = int(float(os.getenv("MEMORY_CHAT_TIMEOUT_SECONDS", "20")) * 1000)
-            client = genai.Client(api_key=self.api_key, http_options={"timeout": timeout_ms})
-            active = [m for m in existing_memories if m.status == MemoryStatus.ACTIVE][:15]
-            max_chars = max(50, int(os.getenv("MEMORY_PROMPT_MAX_CHARS_PER_MEMORY", "800")))
+            timeout_ms = int(
+                float(os.getenv("MEMORY_CHAT_TIMEOUT_SECONDS", "20")) * 1000
+            )
+            client = genai.Client(
+                api_key=self.api_key, http_options={"timeout": timeout_ms}
+            )
+            active = [m for m in existing_memories if m.status == MemoryStatus.ACTIVE][
+                :15
+            ]
+            max_chars = max(
+                50, int(os.getenv("MEMORY_PROMPT_MAX_CHARS_PER_MEMORY", "800"))
+            )
             existing_payload = [
                 {
                     "memory_id": str(m.memory_id),
@@ -93,7 +103,9 @@ class GeminiJEVAdapter:
             )
 
             response = retry_with_backoff(
-                lambda: client.models.generate_content(model=self.model, contents=prompt),
+                lambda: client.models.generate_content(
+                    model=self.model, contents=prompt
+                ),
                 max_attempts=2,
                 circuit_breaker=_GEMINI_JEV_BREAKER,
             )
@@ -116,7 +128,9 @@ class GeminiJEVAdapter:
                 reason=str(data.get("reason") or "Evaluated by Gemini JEV."),
                 matched_memory_id=matched_id,
                 target_memory_ids=targets,
-                confidence=max(0.0, min(1.0, float(data.get("confidence", candidate.confidence)))),
+                confidence=max(
+                    0.0, min(1.0, float(data.get("confidence", candidate.confidence)))
+                ),
                 requires_review=bool(data.get("requires_review", False)),
                 metadata={"provider": "gemini", "model": self.model},
             )

@@ -158,9 +158,13 @@ def test_conversation_ingest_preserves_temporal_bounds_and_schedules_dream(tmp_p
             body = res.json()
             assert body["memories_created"] == 2
 
-            memories = [m for m in service.list_memories() if m.scope == "temporal-test"]
+            memories = [
+                m for m in service.list_memories() if m.scope == "temporal-test"
+            ]
             assert len(memories) == 2
-            assert any(m.valid_from is not None and m.valid_until is not None for m in memories)
+            assert any(
+                m.valid_from is not None and m.valid_until is not None for m in memories
+            )
 
             # BackgroundTasks runs after response in TestClient, so Dream discovery
             # should have persisted the shared-entity relationship automatically.

@@ -19,14 +19,26 @@ class _StaticVec:
     def __init__(self, ids: list[str]) -> None:
         self._ids = ids
 
-    def search(self, query: str, *, scope: str, limit: int, score_threshold=None, tenant_id: str = "default"):
+    def search(
+        self,
+        query: str,
+        *,
+        scope: str,
+        limit: int,
+        score_threshold=None,
+        tenant_id: str = "default",
+    ):
         return [{"memory_id": mid, "score": 0.9} for mid in self._ids]
 
 
-def test_as_of_filters_future_memories_isolates_tenants_and_respects_erasure(tmp_path: Path) -> None:
+def test_as_of_filters_future_memories_isolates_tenants_and_respects_erasure(
+    tmp_path: Path,
+) -> None:
     reset_retrieval_breakers()
     repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
-    ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+    ev_reg = EvidenceRegistry(
+        tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
     t0 = datetime(2026, 1, 1, tzinfo=UTC)
     t1 = t0 + timedelta(days=1)
@@ -57,8 +69,20 @@ def test_as_of_filters_future_memories_isolates_tenants_and_respects_erasure(tmp
     # Erase m_erased AFTER t1; querying as_of=t1 must still NEVER return it
     svc.erase_memory(m_erased.memory_id, tenant_id="t1")
 
-    vec = _StaticVec([str(m_old.memory_id), str(m_erased.memory_id), str(m_new.memory_id), str(m_other.memory_id)])
-    eng = RetrievalEngine(memory_service=svc, evidence_registry=ev_reg, vector_index=vec, graph_index=EmbeddedGraphIndex())
+    vec = _StaticVec(
+        [
+            str(m_old.memory_id),
+            str(m_erased.memory_id),
+            str(m_new.memory_id),
+            str(m_other.memory_id),
+        ]
+    )
+    eng = RetrievalEngine(
+        memory_service=svc,
+        evidence_registry=ev_reg,
+        vector_index=vec,
+        graph_index=EmbeddedGraphIndex(),
+    )
 
     res_t1 = eng.retrieve("fact", scope="user", tenant_id="t1", limit=10, as_of=t1)
     ids_t1 = {str(item.memory.memory_id) for item in res_t1.items}
@@ -66,7 +90,10 @@ def test_as_of_filters_future_memories_isolates_tenants_and_respects_erasure(tmp
 
     # Without as_of, both active t1 memories appear (still no erased or t2)
     res_now = eng.retrieve("fact", scope="user", tenant_id="t1", limit=10)
-    assert {str(item.memory.memory_id) for item in res_now.items} == {str(m_old.memory_id), str(m_new.memory_id)}
+    assert {str(item.memory.memory_id) for item in res_now.items} == {
+        str(m_old.memory_id),
+        str(m_new.memory_id),
+    }
 
 
 def test_http_retrieve_as_of_isolates_tenants(tmp_path: Path, monkeypatch) -> None:
@@ -87,7 +114,9 @@ def test_http_retrieve_as_of_isolates_tenants(tmp_path: Path, monkeypatch) -> No
     monkeypatch.setenv("MEMORY_KEY_PEPPER", "test-pepper-at-least-16-chars")
     db_path = tmp_path / "memories.sqlite3"
     repo = SQLiteMemoryRepository(db_path)
-    ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+    ev_reg = EvidenceRegistry(
+        tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
     ks = ApiKeyStore(db_path)
     _, key_a = ks.create_key(tenant_id="tenant_a", name="a", scopes=("read", "write"))
@@ -123,14 +152,21 @@ def test_http_retrieve_as_of_isolates_tenants(tmp_path: Path, monkeypatch) -> No
 
     app.dependency_overrides[get_memory_service] = lambda: svc
     app.dependency_overrides[get_evidence_registry] = lambda: ev_reg
-    app.dependency_overrides[get_vector_index] = lambda: _StaticVec([str(m_a_old.memory_id)])
+    app.dependency_overrides[get_vector_index] = lambda: _StaticVec(
+        [str(m_a_old.memory_id)]
+    )
     app.dependency_overrides[get_index_synchronizer] = lambda: _Sync()
     try:
         client = TestClient(app)
         r = client.post(
             "/v1/memories/retrieve",
             headers={"X-API-Key": key_a},
-            json={"query": "alpha", "scope": "user", "limit": 5, "as_of": t1.isoformat()},
+            json={
+                "query": "alpha",
+                "scope": "user",
+                "limit": 5,
+                "as_of": t1.isoformat(),
+            },
         )
         assert r.status_code == 200, r.text
         ids = [it["memory"]["memory_id"] for it in r.json()["items"]]
@@ -139,9 +175,16 @@ def test_http_retrieve_as_of_isolates_tenants(tmp_path: Path, monkeypatch) -> No
         r_b = client.post(
             "/v1/memories/retrieve",
             headers={"X-API-Key": key_b},
-            json={"query": "alpha", "scope": "user", "limit": 5, "as_of": t1.isoformat()},
+            json={
+                "query": "alpha",
+                "scope": "user",
+                "limit": 5,
+                "as_of": t1.isoformat(),
+            },
         )
         assert r_b.status_code == 200, r_b.text
-        assert str(m_a_old.memory_id) not in [it["memory"]["memory_id"] for it in r_b.json()["items"]]
+        assert str(m_a_old.memory_id) not in [
+            it["memory"]["memory_id"] for it in r_b.json()["items"]
+        ]
     finally:
         app.dependency_overrides.clear()

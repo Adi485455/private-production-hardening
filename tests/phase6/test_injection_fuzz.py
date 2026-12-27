@@ -27,7 +27,7 @@ class FakeGraph:
 
 MALICIOUS_INPUTS = [
     "'; DROP TABLE memories; --",
-    "\" OR 1=1 --",
+    '" OR 1=1 --',
     "}) RETURN m //",
     "REL_TYPE]->(x) DETACH DELETE x //",
     "user\x00admin",
@@ -52,11 +52,15 @@ def test_graph_index_rejects_malicious_relation_types_and_scopes(payload):
         index.search_related_memories(str(EntityId.new()), scope=payload)
 
 
-def test_sqlite_and_api_safely_handle_sql_injection_strings_in_content_and_reject_bad_scope(tmp_path):
+def test_sqlite_and_api_safely_handle_sql_injection_strings_in_content_and_reject_bad_scope(
+    tmp_path,
+):
     root = tmp_path / "fuzz"
     repo = SQLiteMemoryRepository(root / "memories.sqlite3")
     service = PersistentMemoryService(repo)
-    ev = EvidenceRegistry(root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo
+    )
     app.dependency_overrides[get_memory_service] = lambda: service
     app.dependency_overrides[get_evidence_registry] = lambda: ev
 
@@ -65,7 +69,11 @@ def test_sqlite_and_api_safely_handle_sql_injection_strings_in_content_and_rejec
             # Malicious SQL string inside content is stored literally and never executed
             res = client.post(
                 "/v1/memories",
-                json={"content": "'; DROP TABLE memories; --", "source": "fuzz", "scope": "user"},
+                json={
+                    "content": "'; DROP TABLE memories; --",
+                    "source": "fuzz",
+                    "scope": "user",
+                },
             )
             assert res.status_code == 201
             assert len(service.list_memories()) == 1
@@ -74,7 +82,11 @@ def test_sqlite_and_api_safely_handle_sql_injection_strings_in_content_and_rejec
             for bad_scope in MALICIOUS_INPUTS:
                 bad = client.post(
                     "/v1/memories",
-                    json={"content": "Valid content", "source": "fuzz", "scope": bad_scope},
+                    json={
+                        "content": "Valid content",
+                        "source": "fuzz",
+                        "scope": bad_scope,
+                    },
                 )
                 assert bad.status_code == 422
     finally:

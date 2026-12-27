@@ -133,7 +133,12 @@ class EmbeddedGraphIndex:
                 if eid != target_key:
                     continue
                 mem = self._memories.get(mid)
-                if mem and mem.get("tenant_id", "default") == tenant_id and mem["scope"] == scope and mem["status"] == "active":
+                if (
+                    mem
+                    and mem.get("tenant_id", "default") == tenant_id
+                    and mem["scope"] == scope
+                    and mem["status"] == "active"
+                ):
                     matches[mid] = mem
             ordered = sorted(
                 matches.values(),
@@ -168,17 +173,31 @@ class EmbeddedGraphIndex:
                 candidate = b if a in seed_set else (a if b in seed_set else None)
                 if candidate and candidate not in seed_set:
                     mem = self._memories.get(candidate)
-                    if mem and mem.get("tenant_id", "default") == tenant_id and mem["scope"] == scope and mem["status"] == "active":
+                    if (
+                        mem
+                        and mem.get("tenant_id", "default") == tenant_id
+                        and mem["scope"] == scope
+                        and mem["status"] == "active"
+                    ):
                         conf = float(rel.get("confidence") or 0.0)
-                        if candidate not in direct_scores or conf > direct_scores[candidate]:
+                        if (
+                            candidate not in direct_scores
+                            or conf > direct_scores[candidate]
+                        ):
                             direct_scores[candidate] = conf
             ordered_direct = sorted(
                 direct_scores.items(),
-                key=lambda kv: (-kv[1], -float(self._memories[kv[0]].get("importance") or 0.0), kv[0]),
+                key=lambda kv: (
+                    -kv[1],
+                    -float(self._memories[kv[0]].get("importance") or 0.0),
+                    kv[0],
+                ),
             )
             for mid, conf in ordered_direct:
                 seen.add(mid)
-                results.append({"memory_id": mid, "graph_score": round(1000.0 + conf, 6)})
+                results.append(
+                    {"memory_id": mid, "graph_score": round(1000.0 + conf, 6)}
+                )
                 if len(results) >= limit:
                     return results
 
@@ -188,11 +207,20 @@ class EmbeddedGraphIndex:
             for mid, eid in self._mentions:
                 if eid in seed_entities and mid not in seed_set and mid not in seen:
                     mem = self._memories.get(mid)
-                    if mem and mem.get("tenant_id", "default") == tenant_id and mem["scope"] == scope and mem["status"] == "active":
+                    if (
+                        mem
+                        and mem.get("tenant_id", "default") == tenant_id
+                        and mem["scope"] == scope
+                        and mem["status"] == "active"
+                    ):
                         shared_counts[mid] = shared_counts.get(mid, 0) + 1
             ordered_shared = sorted(
                 shared_counts.items(),
-                key=lambda kv: (-kv[1], -float(self._memories[kv[0]].get("importance") or 0.0), kv[0]),
+                key=lambda kv: (
+                    -kv[1],
+                    -float(self._memories[kv[0]].get("importance") or 0.0),
+                    kv[0],
+                ),
             )
             for mid, count in ordered_shared:
                 results.append({"memory_id": mid, "graph_score": float(count)})
@@ -210,7 +238,9 @@ class EmbeddedGraphIndex:
             if tenant_id is not None and mem.get("tenant_id", "default") != tenant_id:
                 return
             del self._memories[memory_id]
-            self._mentions = {(mid, eid) for (mid, eid) in self._mentions if mid != memory_id}
+            self._mentions = {
+                (mid, eid) for (mid, eid) in self._mentions if mid != memory_id
+            }
             self._memory_relations = {
                 rid: rel
                 for rid, rel in self._memory_relations.items()
@@ -221,25 +251,29 @@ class EmbeddedGraphIndex:
         """Remove all memories, entities, and edges owned by tenant_id."""
         with self._lock:
             removed_mids = {
-                mid for mid, m in self._memories.items()
+                mid
+                for mid, m in self._memories.items()
                 if m.get("tenant_id", "default") == tenant_id
             }
             for mid in removed_mids:
                 del self._memories[mid]
             removed_eids = {
-                ekey for ekey, e in self._entities.items()
+                ekey
+                for ekey, e in self._entities.items()
                 if e.get("tenant_id", "default") == tenant_id
             }
             for ekey in removed_eids:
                 del self._entities[ekey]
             self._mentions = {
-                (mid, ekey) for (mid, ekey) in self._mentions
+                (mid, ekey)
+                for (mid, ekey) in self._mentions
                 if mid not in removed_mids and ekey not in removed_eids
             }
             self._memory_relations = {
                 rid: rel
                 for rid, rel in self._memory_relations.items()
-                if rel["first_id"] not in removed_mids and rel["second_id"] not in removed_mids
+                if rel["first_id"] not in removed_mids
+                and rel["second_id"] not in removed_mids
             }
 
     def list_memory_ids(self) -> set[str]:
@@ -256,7 +290,9 @@ class EmbeddedGraphIndex:
                 mid: (
                     int(m.get("version") or 0),
                     str(m.get("status") or ""),
-                    hashlib.sha256(str(m.get("content") or "").encode("utf-8")).hexdigest(),
+                    hashlib.sha256(
+                        str(m.get("content") or "").encode("utf-8")
+                    ).hexdigest(),
                 )
                 for mid, m in self._memories.items()
             }

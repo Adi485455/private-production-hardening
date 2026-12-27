@@ -112,8 +112,7 @@ def dream_execution_from_dict(
             for item in discovery_data["relationship_candidates"]
         ),
         conflict_candidates=tuple(
-            ConflictCandidate(**item)
-            for item in discovery_data["conflict_candidates"]
+            ConflictCandidate(**item) for item in discovery_data["conflict_candidates"]
         ),
         examined_memory_ids=tuple(discovery_data["examined_memory_ids"]),
         warnings=tuple(discovery_data["warnings"]),

@@ -141,26 +141,34 @@ def test_chat_ingestion_failure_still_returns_200(chat_env):
 
     orchestrator.process_conversation = boom  # type: ignore[method-assign]
 
-    res = client.post("/v1/chat", json={"message": "Remember this fact.", "scope": "user"})
+    res = client.post(
+        "/v1/chat", json={"message": "Remember this fact.", "scope": "user"}
+    )
     assert res.status_code == 200
     body = res.json()
     assert body["answer"] == "Here is my grounded answer."
     assert body["ingestion_status"] == "failed"
 
 
-def test_chat_assistant_reply_not_stored_by_default_and_stored_when_enabled(chat_env, monkeypatch):
+def test_chat_assistant_reply_not_stored_by_default_and_stored_when_enabled(
+    chat_env, monkeypatch
+):
     client, service, _, fake_llm = chat_env
     fake_llm.reply = "UniqueAssistantMarkerXYZ123"
 
     monkeypatch.delenv("MEMORY_CHAT_INGEST_ASSISTANT", raising=False)
     r1 = client.post("/v1/chat", json={"message": "Hello there", "scope": "assist"})
     assert r1.status_code == 200
-    assert not any("UniqueAssistantMarkerXYZ123" in m.content for m in service.list_memories())
+    assert not any(
+        "UniqueAssistantMarkerXYZ123" in m.content for m in service.list_memories()
+    )
 
     monkeypatch.setenv("MEMORY_CHAT_INGEST_ASSISTANT", "true")
     r2 = client.post("/v1/chat", json={"message": "Hello again", "scope": "assist"})
     assert r2.status_code == 200
-    assistant_memories = [m for m in service.list_memories() if "UniqueAssistantMarkerXYZ123" in m.content]
+    assistant_memories = [
+        m for m in service.list_memories() if "UniqueAssistantMarkerXYZ123" in m.content
+    ]
     assert len(assistant_memories) == 1
     assert assistant_memories[0].metadata.get("source") == "assistant"
     assert assistant_memories[0].confidence == 0.45
@@ -168,9 +176,13 @@ def test_chat_assistant_reply_not_stored_by_default_and_stored_when_enabled(chat
 
 def test_chat_scope_isolation_and_blank_message_validation(chat_env):
     client, _, orchestrator, _ = chat_env
-    orchestrator.process("Secret project Zephyr uses Rust.", source="user", scope="private-scope")
+    orchestrator.process(
+        "Secret project Zephyr uses Rust.", source="user", scope="private-scope"
+    )
 
-    res = client.post("/v1/chat", json={"message": "What does Zephyr use?", "scope": "public-scope"})
+    res = client.post(
+        "/v1/chat", json={"message": "What does Zephyr use?", "scope": "public-scope"}
+    )
     assert res.status_code == 200
     assert res.json()["used_memories"] == []
 
@@ -183,11 +195,14 @@ def test_chat_respects_auth_and_ui_has_chat_tab(chat_env, monkeypatch):
     monkeypatch.setenv("MEMORY_API_KEYS", "chat-key-1")
 
     assert client.post("/v1/chat", json={"message": "hi"}).status_code == 401
-    assert client.post(
-        "/v1/chat",
-        json={"message": "hi"},
-        headers={"X-API-Key": "chat-key-1"},
-    ).status_code == 200
+    assert (
+        client.post(
+            "/v1/chat",
+            json={"message": "hi"},
+            headers={"X-API-Key": "chat-key-1"},
+        ).status_code
+        == 200
+    )
 
     ui = client.get("/")
     assert ui.status_code == 200

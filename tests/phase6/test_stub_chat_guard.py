@@ -23,7 +23,9 @@ def test_stub_chat_provider_forbidden_in_production(monkeypatch) -> None:
     monkeypatch.setenv("MEMORY_API_KEYS", "k" * 24)
     monkeypatch.setenv("MEMORY_METRICS_TOKEN", "m" * 24)
 
-    with pytest.raises(ChatProviderConfigError, match="forbidden when MEMORY_ENV=production"):
+    with pytest.raises(
+        ChatProviderConfigError, match="forbidden when MEMORY_ENV=production"
+    ):
         build_chat_provider()
 
     with pytest.raises(RuntimeError, match="MEMORY_CHAT_PROVIDER=stub is forbidden"):

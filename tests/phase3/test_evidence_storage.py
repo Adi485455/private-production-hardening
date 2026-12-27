@@ -95,6 +95,7 @@ def test_registry_rejects_empty_source(tmp_path):
     with pytest.raises(ValueError, match="source"):
         registry.register(b"evidence", source=" ")
 
+
 from dataclasses import replace
 
 from memory_engine.storage import (
@@ -179,8 +180,6 @@ def test_canonical_repository_accepts_valid_versioned_update(tmp_path):
     assert repository.get(memory.memory_id) == updated
 
 
-
-
 def test_persistent_service_recovers_canonical_memories(tmp_path):
     repository = CanonicalMemoryRepository(tmp_path / "memories")
     memory = make_memory()
@@ -200,18 +199,14 @@ def test_persistent_service_create_survives_restart(tmp_path):
 
     service.create(memory)
 
-    reopened = PersistentMemoryService(
-        CanonicalMemoryRepository(root)
-    )
+    reopened = PersistentMemoryService(CanonicalMemoryRepository(root))
 
     assert reopened.get(memory.memory_id) == memory
 
 
 def test_persistent_service_update_survives_restart(tmp_path):
     root = tmp_path / "memories"
-    service = PersistentMemoryService(
-        CanonicalMemoryRepository(root)
-    )
+    service = PersistentMemoryService(CanonicalMemoryRepository(root))
     memory = make_memory()
     service.create(memory)
 
@@ -221,18 +216,14 @@ def test_persistent_service_update_survives_restart(tmp_path):
         content="Updated durable canonical memory.",
     )
 
-    reopened = PersistentMemoryService(
-        CanonicalMemoryRepository(root)
-    )
+    reopened = PersistentMemoryService(CanonicalMemoryRepository(root))
 
     assert reopened.get(memory.memory_id) == updated
     assert updated.version == memory.version + 1
 
 
 def test_persistent_service_rejects_stale_update(tmp_path):
-    service = PersistentMemoryService(
-        CanonicalMemoryRepository(tmp_path / "memories")
-    )
+    service = PersistentMemoryService(CanonicalMemoryRepository(tmp_path / "memories"))
     memory = make_memory()
     service.create(memory)
 
@@ -250,13 +241,9 @@ def test_persistent_service_rejects_stale_update(tmp_path):
         )
 
 
-
-
 def test_persistent_service_supersede_survives_restart(tmp_path):
     root = tmp_path / "memories"
-    service = PersistentMemoryService(
-        CanonicalMemoryRepository(root)
-    )
+    service = PersistentMemoryService(CanonicalMemoryRepository(root))
 
     memory = make_memory()
     service.create(memory)
@@ -266,9 +253,7 @@ def test_persistent_service_supersede_survives_restart(tmp_path):
         expected_version=memory.version,
     )
 
-    reopened = PersistentMemoryService(
-        CanonicalMemoryRepository(root)
-    )
+    reopened = PersistentMemoryService(CanonicalMemoryRepository(root))
 
     recovered = reopened.get(memory.memory_id)
 
@@ -279,9 +264,7 @@ def test_persistent_service_supersede_survives_restart(tmp_path):
 
 def test_persistent_service_archive_survives_restart(tmp_path):
     root = tmp_path / "memories"
-    service = PersistentMemoryService(
-        CanonicalMemoryRepository(root)
-    )
+    service = PersistentMemoryService(CanonicalMemoryRepository(root))
 
     memory = make_memory()
     service.create(memory)
@@ -291,9 +274,7 @@ def test_persistent_service_archive_survives_restart(tmp_path):
         expected_version=memory.version,
     )
 
-    reopened = PersistentMemoryService(
-        CanonicalMemoryRepository(root)
-    )
+    reopened = PersistentMemoryService(CanonicalMemoryRepository(root))
 
     recovered = reopened.get(memory.memory_id)
 
@@ -303,9 +284,7 @@ def test_persistent_service_archive_survives_restart(tmp_path):
 
 
 def test_persistent_service_rejects_archiving_stale_version(tmp_path):
-    service = PersistentMemoryService(
-        CanonicalMemoryRepository(tmp_path / "memories")
-    )
+    service = PersistentMemoryService(CanonicalMemoryRepository(tmp_path / "memories"))
 
     memory = make_memory()
     service.create(memory)
@@ -321,6 +300,7 @@ def test_persistent_service_rejects_archiving_stale_version(tmp_path):
             memory.memory_id,
             expected_version=memory.version,
         )
+
 
 def test_domain_event_survives_store_restart(tmp_path):
     store = DomainEventStore(tmp_path)
@@ -407,11 +387,11 @@ def test_domain_event_store_preserves_event_order(tmp_path):
     store.append_many((first, second))
 
     assert store.list_events() == (first, second)
+
+
 def test_persistent_service_persists_creation_event(tmp_path):
     root = tmp_path / "memories"
-    service = PersistentMemoryService(
-        CanonicalMemoryRepository(root)
-    )
+    service = PersistentMemoryService(CanonicalMemoryRepository(root))
 
     memory = make_memory()
     service.create(memory)
@@ -428,9 +408,7 @@ def test_persistent_service_preserves_event_history_after_restart(
     tmp_path,
 ):
     root = tmp_path / "memories"
-    service = PersistentMemoryService(
-        CanonicalMemoryRepository(root)
-    )
+    service = PersistentMemoryService(CanonicalMemoryRepository(root))
 
     memory = make_memory()
     service.create(memory)
@@ -443,9 +421,7 @@ def test_persistent_service_preserves_event_history_after_restart(
 
     original_events = service.list_events()
 
-    reopened = PersistentMemoryService(
-        CanonicalMemoryRepository(root)
-    )
+    reopened = PersistentMemoryService(CanonicalMemoryRepository(root))
 
     assert reopened.list_events() == original_events
     assert len(reopened.list_events()) == 2
@@ -453,9 +429,7 @@ def test_persistent_service_preserves_event_history_after_restart(
 
 def test_persistent_service_records_archive_event(tmp_path):
     root = tmp_path / "memories"
-    service = PersistentMemoryService(
-        CanonicalMemoryRepository(root)
-    )
+    service = PersistentMemoryService(CanonicalMemoryRepository(root))
 
     memory = make_memory()
     service.create(memory)
@@ -481,9 +455,7 @@ from memory_engine.storage.sqlite_memory_repository import (
 def test_sqlite_repository_atomically_creates_memory_and_event(
     tmp_path,
 ):
-    repository = SQLiteMemoryRepository(
-        tmp_path / "memory.sqlite3"
-    )
+    repository = SQLiteMemoryRepository(tmp_path / "memory.sqlite3")
     memory = make_memory()
 
     event = MemoryDomainEvent(
@@ -524,9 +496,7 @@ def test_sqlite_repository_persists_memory_and_event_after_restart(
 def test_sqlite_repository_rejects_stale_update(tmp_path):
     from dataclasses import replace
 
-    repository = SQLiteMemoryRepository(
-        tmp_path / "memory.sqlite3"
-    )
+    repository = SQLiteMemoryRepository(tmp_path / "memory.sqlite3")
     memory = make_memory()
 
     created_event = MemoryDomainEvent(
@@ -563,9 +533,7 @@ def test_sqlite_repository_rejects_stale_update(tmp_path):
 def test_sqlite_repository_rolls_back_memory_when_event_insert_fails(
     tmp_path,
 ):
-    repository = SQLiteMemoryRepository(
-        tmp_path / "memory.sqlite3"
-    )
+    repository = SQLiteMemoryRepository(tmp_path / "memory.sqlite3")
     memory = make_memory()
 
     event = MemoryDomainEvent(
@@ -601,10 +569,9 @@ def test_sqlite_repository_rolls_back_memory_when_event_insert_fails(
     assert repository.get(memory.memory_id) == memory
     assert repository.list_events() == (event,)
 
+
 def test_sqlite_repository_atomically_supersedes_memory(tmp_path):
-    repository = SQLiteMemoryRepository(
-        tmp_path / "memory.sqlite3"
-    )
+    repository = SQLiteMemoryRepository(tmp_path / "memory.sqlite3")
     memory = make_memory()
 
     created_event = MemoryDomainEvent(
@@ -643,9 +610,7 @@ def test_sqlite_repository_atomically_supersedes_memory(tmp_path):
 
 
 def test_sqlite_repository_atomically_archives_memory(tmp_path):
-    repository = SQLiteMemoryRepository(
-        tmp_path / "memory.sqlite3"
-    )
+    repository = SQLiteMemoryRepository(tmp_path / "memory.sqlite3")
     memory = make_memory()
 
     created_event = MemoryDomainEvent(
@@ -686,9 +651,7 @@ def test_sqlite_repository_atomically_archives_memory(tmp_path):
 def test_sqlite_repository_rolls_back_transition_on_duplicate_event(
     tmp_path,
 ):
-    repository = SQLiteMemoryRepository(
-        tmp_path / "memory.sqlite3"
-    )
+    repository = SQLiteMemoryRepository(tmp_path / "memory.sqlite3")
     memory = make_memory()
 
     created_event = MemoryDomainEvent(
@@ -726,6 +689,7 @@ def test_sqlite_repository_rolls_back_transition_on_duplicate_event(
     assert repository.get(memory.memory_id) == memory
     assert repository.list_events() == (created_event,)
 
+
 def test_sqlite_service_creates_memory_and_event_atomically(tmp_path):
     from memory_engine.storage.persistent_memory_service import (
         PersistentMemoryService,
@@ -734,9 +698,7 @@ def test_sqlite_service_creates_memory_and_event_atomically(tmp_path):
         SQLiteMemoryRepository,
     )
 
-    repository = SQLiteMemoryRepository(
-        tmp_path / "service.sqlite3"
-    )
+    repository = SQLiteMemoryRepository(tmp_path / "service.sqlite3")
     service = PersistentMemoryService(repository)
     memory = make_memory()
 
@@ -744,10 +706,7 @@ def test_sqlite_service_creates_memory_and_event_atomically(tmp_path):
 
     assert service.get(memory.memory_id) == memory
     assert len(service.list_events()) == 1
-    assert (
-        service.list_events()[0].event_type
-        == MemoryEventType.MEMORY_CREATED
-    )
+    assert service.list_events()[0].event_type == MemoryEventType.MEMORY_CREATED
 
 
 def test_sqlite_service_recovers_memories_and_events_after_restart(
@@ -762,15 +721,11 @@ def test_sqlite_service_recovers_memories_and_events_after_restart(
 
     database = tmp_path / "service.sqlite3"
 
-    first_service = PersistentMemoryService(
-        SQLiteMemoryRepository(database)
-    )
+    first_service = PersistentMemoryService(SQLiteMemoryRepository(database))
     memory = make_memory()
     first_service.create(memory)
 
-    second_service = PersistentMemoryService(
-        SQLiteMemoryRepository(database)
-    )
+    second_service = PersistentMemoryService(SQLiteMemoryRepository(database))
 
     assert second_service.get(memory.memory_id) == memory
     assert second_service.list_events() == first_service.list_events()

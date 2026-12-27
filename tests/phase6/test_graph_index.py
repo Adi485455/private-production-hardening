@@ -130,9 +130,7 @@ def test_upsert_relationship_uses_validated_type():
     query, params = graph.queries[0]
 
     assert ":PREFERS {" in query
-    assert params["relationship_id"] == str(
-        relationship.relationship_id
-    )
+    assert params["relationship_id"] == str(relationship.relationship_id)
     assert params["confidence"] == 0.9
 
 
@@ -212,7 +210,9 @@ def test_expand_from_memories_uses_seed_ids_and_scope_filters():
     index = GraphIndex(graph=graph)
 
     results = index.expand_from_memories(
-        ["seed-id"], scope="project-a", limit=4,
+        ["seed-id"],
+        scope="project-a",
+        limit=4,
     )
 
     query, params = graph.queries[0]
@@ -220,7 +220,9 @@ def test_expand_from_memories_uses_seed_ids_and_scope_filters():
     assert "seed.status = 'active'" in query
     assert "m.scope = $scope" in query
     assert params == {
-        "memory_ids": ["seed-id"], "scope": "project-a", "limit": 4,
+        "memory_ids": ["seed-id"],
+        "scope": "project-a",
+        "limit": 4,
     }
     assert results == [{"memory_id": "neighbor-id", "graph_score": 1000.0}]
 
@@ -231,12 +233,18 @@ def test_upsert_memory_relationship_is_idempotently_keyed():
     index = GraphIndex(graph=graph)
 
     index.upsert_memory_relationship(
-        "memory-b", "memory-a", relation_type="shares_entity",
-        confidence=0.8, reason="shared entity",
+        "memory-b",
+        "memory-a",
+        relation_type="shares_entity",
+        confidence=0.8,
+        reason="shared entity",
     )
     index.upsert_memory_relationship(
-        "memory-a", "memory-b", relation_type="shares_entity",
-        confidence=0.8, reason="shared entity",
+        "memory-a",
+        "memory-b",
+        relation_type="shares_entity",
+        confidence=0.8,
+        reason="shared entity",
     )
 
     first_query, first_params = graph.queries[0]

@@ -18,7 +18,9 @@ def idem_client(tmp_path):
     root = tmp_path / "idem"
     repo = SQLiteMemoryRepository(root / "memories.sqlite3")
     service = PersistentMemoryService(repo)
-    evidence = EvidenceRegistry(root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo)
+    evidence = EvidenceRegistry(
+        root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo
+    )
     app.dependency_overrides[get_memory_service] = lambda: service
     app.dependency_overrides[get_evidence_registry] = lambda: evidence
     try:
@@ -100,33 +102,66 @@ def test_idempotency_scoped_by_api_key_no_cross_key_leak(idem_client, monkeypatc
     assert r_b.json()["memory_id"] != r_a.json()["memory_id"]
 
 
-def test_idempotency_in_progress_returns_409_and_5xx_or_oversized_not_cached(idem_client, monkeypatch):
+def test_idempotency_in_progress_returns_409_and_5xx_or_oversized_not_cached(
+    idem_client, monkeypatch
+):
     client, service = idem_client
     repo = service.repository
 
     # Simulate an in-progress request holding the key
     import hashlib
     import json
+
     payload = {"content": "In progress test", "source": "test", "scope": "user"}
     req_hash = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
-    repo.claim_idempotency_key("tenant:default:anonymous", "busy-k", "POST", "/v1/memories", request_hash=req_hash, ttl_seconds=60)
-    r_busy = client.post("/v1/memories", json=payload, headers={"Idempotency-Key": "busy-k"})
+    repo.claim_idempotency_key(
+        "tenant:default:anonymous",
+        "busy-k",
+        "POST",
+        "/v1/memories",
+        request_hash=req_hash,
+        ttl_seconds=60,
+    )
+    r_busy = client.post(
+        "/v1/memories", json=payload, headers={"Idempotency-Key": "busy-k"}
+    )
     assert r_busy.status_code == 409
 
     # 5xx responses must NOT be cached (e.g. /v1/chat without GEMINI_API_KEY -> 503)
     monkeypatch.setenv("MEMORY_CHAT_PROVIDER", "gemini")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    r_503 = client.post("/v1/chat", json={"message": "hi"}, headers={"Idempotency-Key": "err-k"})
+    r_503 = client.post(
+        "/v1/chat", json={"message": "hi"}, headers={"Idempotency-Key": "err-k"}
+    )
     assert r_503.status_code == 503
-    assert repo.claim_idempotency_key("anonymous", "err-k", "POST", "/v1/chat", request_hash="any", ttl_seconds=60)["state"] == "claimed"
+    assert (
+        repo.claim_idempotency_key(
+            "anonymous", "err-k", "POST", "/v1/chat", request_hash="any", ttl_seconds=60
+        )["state"]
+        == "claimed"
+    )
     repo.release_idempotency_key("anonymous", "err-k", "POST", "/v1/chat")
 
     # Oversized response (> cap) must NOT be cached
     monkeypatch.setenv("MEMORY_IDEMPOTENCY_MAX_RESPONSE_BYTES", "64")
     r_big = client.post(
         "/v1/memories",
-        json={"content": "Oversized response test content", "source": "test", "scope": "user"},
+        json={
+            "content": "Oversized response test content",
+            "source": "test",
+            "scope": "user",
+        },
         headers={"Idempotency-Key": "big-k"},
     )
     assert r_big.status_code == 201
-    assert repo.claim_idempotency_key("anonymous", "big-k", "POST", "/v1/memories", request_hash="any", ttl_seconds=60)["state"] == "claimed"
+    assert (
+        repo.claim_idempotency_key(
+            "anonymous",
+            "big-k",
+            "POST",
+            "/v1/memories",
+            request_hash="any",
+            ttl_seconds=60,
+        )["state"]
+        == "claimed"
+    )

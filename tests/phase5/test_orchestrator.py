@@ -20,9 +20,7 @@ def orchestrator(tmp_path):
     data_dir = tmp_path / "memory_data"
     data_dir.mkdir()
 
-    repository = SQLiteMemoryRepository(
-        data_dir / "memories.sqlite3"
-    )
+    repository = SQLiteMemoryRepository(data_dir / "memories.sqlite3")
     memory_service = PersistentMemoryService(repository)
 
     evidence_registry = EvidenceRegistry(
@@ -51,9 +49,7 @@ def test_valid_experience_creates_canonical_memory(orchestrator):
     assert result.memory is not None
     assert result.evidence_id is not None
 
-    assert result.memory.content == (
-        "The user prefers C++ for DSA practice."
-    )
+    assert result.memory.content == ("The user prefers C++ for DSA practice.")
     assert result.memory.memory_type == MemoryType.PREFERENCE
     assert result.memory.scope == "test-user"
     assert len(result.memory.evidence_ids) == 1
@@ -71,9 +67,7 @@ def test_successful_storage_records_creation_event(orchestrator):
 
     assert result.memory is not None
 
-    events = orchestrator.memory_service.list_events_for_memory(
-        result.memory.memory_id
-    )
+    events = orchestrator.memory_service.list_events_for_memory(result.memory.memory_id)
 
     assert len(events) == 1
     assert events[0].memory_version == 1
@@ -215,7 +209,9 @@ def test_explicit_correction_updates_canonical_memory(orchestrator):
         "I prefer Python for backend work.", scope="correction-test", confidence=0.9
     )
     result = orchestrator.process(
-        "Actually, I prefer Rust for backend work.", scope="correction-test", confidence=0.95
+        "Actually, I prefer Rust for backend work.",
+        scope="correction-test",
+        confidence=0.95,
     )
 
     assert result.action == "update"
@@ -252,8 +248,13 @@ def test_explicit_change_supersedes_old_memory(orchestrator):
 
     assert result.action == "supersede"
     assert result.memory is not None
-    assert str(original.memory.memory_id) in {str(item) for item in result.memory.supersedes}
-    assert orchestrator.memory_service.get(original.memory.memory_id).status.value == "superseded"
+    assert str(original.memory.memory_id) in {
+        str(item) for item in result.memory.supersedes
+    }
+    assert (
+        orchestrator.memory_service.get(original.memory.memory_id).status.value
+        == "superseded"
+    )
     assert result.memory.status.value == "active"
 
 
@@ -262,7 +263,9 @@ def test_conflicting_claim_requires_review_without_mutation(orchestrator):
         "The user prefers C++ for DSA practice.", scope="conflict-test", confidence=0.9
     )
     result = orchestrator.process(
-        "The user does not prefer C++ for DSA practice.", scope="conflict-test", confidence=0.9
+        "The user does not prefer C++ for DSA practice.",
+        scope="conflict-test",
+        confidence=0.9,
     )
 
     assert result.action == "conflict"
@@ -275,11 +278,15 @@ def test_conflicting_claim_requires_review_without_mutation(orchestrator):
 def test_new_memory_with_shared_entity_creates_canonical_relationship(orchestrator):
     entity = EntityId.new()
     first = orchestrator.process(
-        "The user works on project Atlas.", scope="relation-test", confidence=0.9,
+        "The user works on project Atlas.",
+        scope="relation-test",
+        confidence=0.9,
         entity_ids=(entity,),
     )
     result = orchestrator.process(
-        "Project Atlas uses a Python backend.", scope="relation-test", confidence=0.9,
+        "Project Atlas uses a Python backend.",
+        scope="relation-test",
+        confidence=0.9,
         entity_ids=(entity,),
     )
 

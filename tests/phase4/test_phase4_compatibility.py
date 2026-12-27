@@ -28,6 +28,7 @@ def test_dreaming_public_api_is_available():
     assert engine.config is config
     assert DreamResult(job_id=job.job_id).job_id == job.job_id
 
+
 def test_dream_result_store_persists_payload(tmp_path):
     from memory_engine.dreaming import DreamResultStore
 
@@ -83,6 +84,7 @@ def test_dream_result_store_rejects_conflicting_duplicate(tmp_path):
         store.save("job-789", {"mutations_applied": 1})
 
     assert store.get("job-789") == {"mutations_applied": 0}
+
 
 def test_dream_execution_serialization_round_trip():
     from datetime import datetime
@@ -179,6 +181,7 @@ def test_dream_execution_serialization_round_trip():
     assert restored_consolidation.decisions[0].requires_review is True
     assert restored_consolidation.decisions[0].metadata["mutation_applied"] is False
 
+
 def test_orchestrator_persists_and_retrieves_execution(tmp_path):
     from memory_engine.dreaming import (
         DreamOrchestrator,
@@ -199,9 +202,7 @@ def test_orchestrator_persists_and_retrieves_execution(tmp_path):
     queue = DreamQueue(queue_path)
     result_store = DreamResultStore(result_path)
 
-    service = PersistentMemoryService(
-        SQLiteMemoryRepository(memory_path)
-    )
+    service = PersistentMemoryService(SQLiteMemoryRepository(memory_path))
 
     job = queue.enqueue(DreamJob())
 

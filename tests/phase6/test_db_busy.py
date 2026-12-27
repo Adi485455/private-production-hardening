@@ -21,7 +21,9 @@ def test_sqlite_locked_error_maps_to_503_db_busy(tmp_path: Path, monkeypatch) ->
     get_rate_limiter().reset()
 
     repo = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
-    ev = EvidenceRegistry(tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
 
     def _locked(*args, **kwargs):

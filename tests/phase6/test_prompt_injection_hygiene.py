@@ -43,7 +43,13 @@ def test_gemini_jev_adapter_delimits_and_sanitizes_untrusted_data(monkeypatch):
     class FakeModels:
         def generate_content(self, *, model, contents):
             captured["prompt"] = contents
-            return type("Resp", (), {"text": '{"action": "store", "reason": "ok", "confidence": 0.9, "requires_review": false}'})()
+            return type(
+                "Resp",
+                (),
+                {
+                    "text": '{"action": "store", "reason": "ok", "confidence": 0.9, "requires_review": false}'
+                },
+            )()
 
     class FakeClient:
         def __init__(self, api_key, http_options=None):
@@ -81,7 +87,9 @@ def test_chat_returns_provenance_and_caps_long_memories(tmp_path, monkeypatch):
     root = tmp_path / "hygiene"
     repo = SQLiteMemoryRepository(root / "memories.sqlite3")
     service = PersistentMemoryService(repo)
-    ev = EvidenceRegistry(root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo
+    )
     orch = MemoryOrchestrator(service, ev)
     orch.process("Orion " + ("detail " * 40), source="s", scope="user")
 

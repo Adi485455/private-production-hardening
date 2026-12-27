@@ -16,7 +16,9 @@ from memory_engine.storage.persistent_memory_service import PersistentMemoryServ
 from memory_engine.storage.sqlite_memory_repository import SQLiteMemoryRepository
 
 
-def test_secure_delete_enabled_and_replay_erasures_on_restored_backup(tmp_path: Path) -> None:
+def test_secure_delete_enabled_and_replay_erasures_on_restored_backup(
+    tmp_path: Path,
+) -> None:
     live_dir = tmp_path / "live"
     backup_dir = tmp_path / "backup"
     live_db = live_dir / "memories.sqlite3"
@@ -48,7 +50,9 @@ def test_secure_delete_enabled_and_replay_erasures_on_restored_backup(tmp_path: 
     shutil.copytree(live_dir, backup_dir)
 
     # Erase tenant on live DB and export tombstones
-    svc.erase_tenant("tenant_old", actor_key_id="plat", actor_tenant_id="ops", object_store=obj)
+    svc.erase_tenant(
+        "tenant_old", actor_key_id="plat", actor_tenant_id="ops", object_store=obj
+    )
     tombstones = list(repo.list_erasure_tombstones())
     ts_file = tmp_path / "tombstones.json"
     ts_file.write_text(json.dumps(tombstones), encoding="utf-8")
@@ -57,15 +61,32 @@ def test_secure_delete_enabled_and_replay_erasures_on_restored_backup(tmp_path: 
     backup_db = backup_dir / "memories.sqlite3"
     backup_obj = backup_dir / "objects"
     bconn = sqlite3.connect(backup_db)
-    assert bconn.execute("SELECT COUNT(*) FROM memories WHERE tenant_id = 'tenant_old'").fetchone()[0] == 1
+    assert (
+        bconn.execute(
+            "SELECT COUNT(*) FROM memories WHERE tenant_id = 'tenant_old'"
+        ).fetchone()[0]
+        == 1
+    )
     bconn.close()
 
     # Replay tombstones onto restored backup
-    replayed = replay_erasures_from_file(db_path=backup_db, tombstones_file=ts_file, objects_dir=backup_obj)
+    replayed = replay_erasures_from_file(
+        db_path=backup_db, tombstones_file=ts_file, objects_dir=backup_obj
+    )
     assert replayed == 1
 
     bconn = sqlite3.connect(backup_db)
-    assert bconn.execute("SELECT COUNT(*) FROM memories WHERE tenant_id = 'tenant_old'").fetchone()[0] == 0
-    assert bconn.execute("SELECT COUNT(*) FROM domain_events WHERE tenant_id = 'tenant_old'").fetchone()[0] == 0
+    assert (
+        bconn.execute(
+            "SELECT COUNT(*) FROM memories WHERE tenant_id = 'tenant_old'"
+        ).fetchone()[0]
+        == 0
+    )
+    assert (
+        bconn.execute(
+            "SELECT COUNT(*) FROM domain_events WHERE tenant_id = 'tenant_old'"
+        ).fetchone()[0]
+        == 0
+    )
     bconn.close()
     assert not (backup_obj / "tenant_old").exists()

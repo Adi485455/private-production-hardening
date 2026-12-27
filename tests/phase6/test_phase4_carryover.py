@@ -28,13 +28,17 @@ from memory_engine.storage.persistent_memory_service import PersistentMemoryServ
 from memory_engine.storage.sqlite_memory_repository import SQLiteMemoryRepository
 
 
-def test_executor_saturation_returns_overloaded_and_counts_as_breaker_failure(tmp_path: Path, monkeypatch) -> None:
+def test_executor_saturation_returns_overloaded_and_counts_as_breaker_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.setenv("MEMORY_CB_FAILURE_THRESHOLD", "1")
     retrieval_mod.reset_retrieval_breakers()
     cb = retrieval_mod.get_retrieval_breaker("vector")
 
     repo = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
-    ev = EvidenceRegistry(tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        tmp_path / "evidence", ObjectStore(tmp_path / "objects"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
 
     class _DummyVec:
@@ -46,7 +50,9 @@ def test_executor_saturation_returns_overloaded_and_counts_as_breaker_failure(tm
     while retrieval_mod._RETRIEVAL_QUEUE_SEM.acquire(blocking=False):
         acquired += 1
     try:
-        eng = RetrievalEngine(memory_service=svc, evidence_registry=ev, vector_index=_DummyVec())
+        eng = RetrievalEngine(
+            memory_service=svc, evidence_registry=ev, vector_index=_DummyVec()
+        )
         out = eng.retrieve("saturated query", scope="user", tenant_id="default")
         assert out.retrieval_mode == "lexical"
         assert "overloaded:vector" in out.degraded_reasons
@@ -57,7 +63,9 @@ def test_executor_saturation_returns_overloaded_and_counts_as_breaker_failure(tm
         cb.reset()
 
 
-def test_dream_heartbeat_prevents_reap_and_stale_completion_rejected(tmp_path: Path) -> None:
+def test_dream_heartbeat_prevents_reap_and_stale_completion_rejected(
+    tmp_path: Path,
+) -> None:
     dq = DreamQueue(tmp_path / "dream.sqlite3")
     dq.enqueue(DreamJob(tenant_id="t1", trigger_event_ids=("hb-1",)))
     engine = DreamEngine()
@@ -73,10 +81,15 @@ def test_dream_heartbeat_prevents_reap_and_stale_completion_rejected(tmp_path: P
     with dq._connect() as conn:
         import json
 
-        row = conn.execute("SELECT record_json FROM dream_jobs WHERE job_id = ?", (claimed.job_id,)).fetchone()
+        row = conn.execute(
+            "SELECT record_json FROM dream_jobs WHERE job_id = ?", (claimed.job_id,)
+        ).fetchone()
         data = json.loads(row["record_json"])
         data["started_at"] = old_ts
-        conn.execute("UPDATE dream_jobs SET record_json = ? WHERE job_id = ?", (json.dumps(data), claimed.job_id))
+        conn.execute(
+            "UPDATE dream_jobs SET record_json = ? WHERE job_id = ?",
+            (json.dumps(data), claimed.job_id),
+        )
 
     assert dq.reap_stuck_jobs(lease_timeout_seconds=30.0, max_attempts=3) == 1
     reclaimed = dq.claim_next(engine)
@@ -89,20 +102,55 @@ def test_dream_heartbeat_prevents_reap_and_stale_completion_rejected(tmp_path: P
 
 
 def test_is_transient_error_real_google_genai_and_qdrant_exceptions() -> None:
-    assert is_transient_error(genai_errors.ServerError(503, {"error": {"message": "unavailable"}})) is True
-    assert is_transient_error(genai_errors.ServerError(500, {"error": {"message": "internal"}})) is True
-    assert is_transient_error(genai_errors.ClientError(429, {"error": {"message": "rate limit"}})) is True
-    assert is_transient_error(genai_errors.ClientError(400, {"error": {"message": "bad request"}})) is False
-    assert is_transient_error(genai_errors.ClientError(403, {"error": {"message": "forbidden"}})) is False
+    assert (
+        is_transient_error(
+            genai_errors.ServerError(503, {"error": {"message": "unavailable"}})
+        )
+        is True
+    )
+    assert (
+        is_transient_error(
+            genai_errors.ServerError(500, {"error": {"message": "internal"}})
+        )
+        is True
+    )
+    assert (
+        is_transient_error(
+            genai_errors.ClientError(429, {"error": {"message": "rate limit"}})
+        )
+        is True
+    )
+    assert (
+        is_transient_error(
+            genai_errors.ClientError(400, {"error": {"message": "bad request"}})
+        )
+        is False
+    )
+    assert (
+        is_transient_error(
+            genai_errors.ClientError(403, {"error": {"message": "forbidden"}})
+        )
+        is False
+    )
 
-    assert is_transient_error(UnexpectedResponse(503, "Service Unavailable", b"", {})) is True
-    assert is_transient_error(UnexpectedResponse(500, "Internal Error", b"", {})) is True
-    assert is_transient_error(UnexpectedResponse(429, "Too Many Requests", b"", {})) is True
+    assert (
+        is_transient_error(UnexpectedResponse(503, "Service Unavailable", b"", {}))
+        is True
+    )
+    assert (
+        is_transient_error(UnexpectedResponse(500, "Internal Error", b"", {})) is True
+    )
+    assert (
+        is_transient_error(UnexpectedResponse(429, "Too Many Requests", b"", {}))
+        is True
+    )
     assert is_transient_error(UnexpectedResponse(404, "Not Found", b"", {})) is False
     assert is_transient_error(UnexpectedResponse(400, "Bad Request", b"", {})) is False
 
 
-def test_retry_sqlite_locked_recovers_and_retention_respects_queue_depth(tmp_path: Path, monkeypatch) -> None:
+def test_retry_sqlite_locked_recovers_and_retention_respects_queue_depth(
+    tmp_path: Path, monkeypatch
+) -> None:
     attempts = 0
 
     def _flaky_db():
@@ -133,7 +181,9 @@ def test_retry_sqlite_locked_recovers_and_retention_respects_queue_depth(tmp_pat
     app.dependency_overrides[get_memory_service] = lambda: svc
     try:
         client = TestClient(app)
-        resp = client.post("/v1/admin/retention/run", json={"dry_run": False, "max_age_days": 1})
+        resp = client.post(
+            "/v1/admin/retention/run", json={"dry_run": False, "max_age_days": 1}
+        )
         assert resp.status_code == 503
         assert resp.json()["error_code"] == "index_queue_full"
     finally:

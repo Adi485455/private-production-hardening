@@ -109,14 +109,18 @@ class MemoryOrchestrator:
         vector_index = synchronizer.vector_index if synchronizer is not None else None
         if vector_index is not None:
             try:
-                hits = vector_index.search(content, scope=scope, tenant_id=tenant_id, limit=25)
+                hits = vector_index.search(
+                    content, scope=scope, tenant_id=tenant_id, limit=25
+                )
                 found: list[Memory] = []
                 for hit in hits:
                     mid = hit.get("memory_id")
                     if not mid:
                         continue
                     try:
-                        mem = self.memory_service.get(MemoryId(value=str(mid)), tenant_id=tenant_id)
+                        mem = self.memory_service.get(
+                            MemoryId(value=str(mid)), tenant_id=tenant_id
+                        )
                         if mem.scope == scope and mem.tenant_id == tenant_id:
                             found.append(mem)
                     except (KeyError, ValueError):
@@ -166,13 +170,19 @@ class MemoryOrchestrator:
             content = redactor.redact(content)
 
         extracted_entities: tuple[Entity, ...] = ()
-        temporal_bounds = self.temporal_extractor.extract(content) if auto_extract else None
+        temporal_bounds = (
+            self.temporal_extractor.extract(content) if auto_extract else None
+        )
         if auto_extract and not entity_ids:
-            extracted_entities = self.entity_extractor.extract(content, scope=scope, tenant_id=tenant_id)
+            extracted_entities = self.entity_extractor.extract(
+                content, scope=scope, tenant_id=tenant_id
+            )
             entity_ids = tuple(e.entity_id for e in extracted_entities)
 
         selected_type = memory_type or (
-            temporal_bounds.memory_type_hint if temporal_bounds and temporal_bounds.memory_type_hint else MemoryType.SEMANTIC
+            temporal_bounds.memory_type_hint
+            if temporal_bounds and temporal_bounds.memory_type_hint
+            else MemoryType.SEMANTIC
         )
 
         event = self.ingestor.ingest(
@@ -219,7 +229,16 @@ class MemoryOrchestrator:
             )
 
         targets = self._validated_targets(decision, existing_memories, candidate.scope)
-        if decision.action in {JEVAction.UPDATE, JEVAction.MERGE, JEVAction.SUPERSEDE, JEVAction.REINFORCE} and not targets:
+        if (
+            decision.action
+            in {
+                JEVAction.UPDATE,
+                JEVAction.MERGE,
+                JEVAction.SUPERSEDE,
+                JEVAction.REINFORCE,
+            }
+            and not targets
+        ):
             return OrchestrationResult(
                 event_id=event.event_id,
                 action=JEVAction.ESCALATE.value,
@@ -229,13 +248,14 @@ class MemoryOrchestrator:
                 extracted_entities=extracted_entities,
             )
 
-        use_atomic_sqlite_evidence = (
-            getattr(self.memory_service, "_sqlite_mode", False)
-            and hasattr(self.evidence_registry, "prepare")
-        )
+        use_atomic_sqlite_evidence = getattr(
+            self.memory_service, "_sqlite_mode", False
+        ) and hasattr(self.evidence_registry, "prepare")
         if use_atomic_sqlite_evidence:
             if getattr(self.evidence_registry, "sqlite_repository", None) is None:
-                self.evidence_registry.sqlite_repository = self.memory_service.repository
+                self.evidence_registry.sqlite_repository = (
+                    self.memory_service.repository
+                )
             evidence = self.evidence_registry.prepare(
                 candidate.content.encode("utf-8"),
                 source=candidate.source,
@@ -265,8 +285,14 @@ class MemoryOrchestrator:
         primary = targets[0] if targets else None
         if decision.action in {JEVAction.UPDATE, JEVAction.MERGE, JEVAction.REINFORCE}:
             assert primary is not None
-            updated_content = primary.content if decision.action == JEVAction.REINFORCE else candidate.content
-            evidence_ids = tuple(dict.fromkeys((*primary.evidence_ids, evidence.evidence_id)))
+            updated_content = (
+                primary.content
+                if decision.action == JEVAction.REINFORCE
+                else candidate.content
+            )
+            evidence_ids = tuple(
+                dict.fromkeys((*primary.evidence_ids, evidence.evidence_id))
+            )
             if decision.action == JEVAction.REINFORCE:
                 stored_memory = self.memory_service.reinforce(
                     primary.memory_id,
@@ -283,7 +309,12 @@ class MemoryOrchestrator:
                     evidence_ids=evidence_ids,
                     importance=max(primary.importance, candidate.importance),
                     confidence=max(primary.confidence, candidate.confidence),
-                    metadata={**primary.metadata, **candidate.metadata, "last_jev_action": decision.action.value, "source_event_id": candidate.source_event_id},
+                    metadata={
+                        **primary.metadata,
+                        **candidate.metadata,
+                        "last_jev_action": decision.action.value,
+                        "source_event_id": candidate.source_event_id,
+                    },
                     evidence=atomic_ev,
                 )
             return OrchestrationResult(
@@ -297,7 +328,11 @@ class MemoryOrchestrator:
                 extracted_entities=extracted_entities,
             )
 
-        supersedes = (primary.memory_id,) if primary is not None and decision.action == JEVAction.SUPERSEDE else ()
+        supersedes = (
+            (primary.memory_id,)
+            if primary is not None and decision.action == JEVAction.SUPERSEDE
+            else ()
+        )
         resolved_valid_from = (
             valid_from
             if valid_from is not None
@@ -358,7 +393,9 @@ class MemoryOrchestrator:
                     self.memory_service.record_dream_relationship(
                         str(stored_memory.memory_id),
                         str(target.memory_id),
-                        relation_type=str((decision.metadata or {}).get("relation_type", "RELATED_TO")),
+                        relation_type=str(
+                            (decision.metadata or {}).get("relation_type", "RELATED_TO")
+                        ),
                         confidence=decision.confidence,
                         reason=decision.reason,
                     )
@@ -423,7 +460,14 @@ class MemoryOrchestrator:
                     "memory_type": draft.memory_type.value,
                     "action": res.action,
                     "memory_id": str(res.memory.memory_id) if res.memory else None,
-                    "entities": [{"entity_id": str(e.entity_id), "name": e.name, "type": e.entity_type} for e in draft.entities],
+                    "entities": [
+                        {
+                            "entity_id": str(e.entity_id),
+                            "name": e.name,
+                            "type": e.entity_type,
+                        }
+                        for e in draft.entities
+                    ],
                 }
             )
 
@@ -436,13 +480,16 @@ class MemoryOrchestrator:
         )
 
     @staticmethod
-    def _validated_targets(decision, existing_memories, scope: str) -> tuple[Memory, ...]:
+    def _validated_targets(
+        decision, existing_memories, scope: str
+    ) -> tuple[Memory, ...]:
         """Resolve JEV targets against the current active, same-scope snapshot."""
         requested = set(decision.target_memory_ids)
         if decision.matched_memory_id:
             requested.add(decision.matched_memory_id)
         return tuple(
-            memory for memory in existing_memories
+            memory
+            for memory in existing_memories
             if str(memory.memory_id) in requested
             and memory.scope == scope
             and memory.status == MemoryStatus.ACTIVE

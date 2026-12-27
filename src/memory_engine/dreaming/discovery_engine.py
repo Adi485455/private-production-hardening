@@ -34,10 +34,33 @@ class MemoryDiscoveryEngine:
     }
 
     STOP_WORDS = {
-        "a", "an", "and", "are", "as", "at", "be", "been",
-        "being", "by", "for", "from", "in", "into", "is",
-        "it", "of", "on", "or", "that", "the", "their",
-        "this", "to", "was", "were", "with",
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "been",
+        "being",
+        "by",
+        "for",
+        "from",
+        "in",
+        "into",
+        "is",
+        "it",
+        "of",
+        "on",
+        "or",
+        "that",
+        "the",
+        "their",
+        "this",
+        "to",
+        "was",
+        "were",
+        "with",
     }
 
     def __init__(self, config: DreamConfig | None = None) -> None:
@@ -59,9 +82,7 @@ class MemoryDiscoveryEngine:
         if not first_tokens or not second_tokens:
             return 0.0
 
-        return len(first_tokens & second_tokens) / len(
-            first_tokens | second_tokens
-        )
+        return len(first_tokens & second_tokens) / len(first_tokens | second_tokens)
 
     @classmethod
     def _shared_entities(cls, first: Memory, second: Memory) -> tuple[str, ...]:
@@ -89,11 +110,7 @@ class MemoryDiscoveryEngine:
         first_claim = first_tokens - cls.NEGATIONS
         second_claim = second_tokens - cls.NEGATIONS
 
-        same_claim = (
-            first_claim
-            and second_claim
-            and first_claim == second_claim
-        )
+        same_claim = first_claim and second_claim and first_claim == second_claim
 
         return bool(same_claim and first_negated != second_negated)
 
@@ -103,11 +120,7 @@ class MemoryDiscoveryEngine:
     ) -> DiscoveryResult:
         """Analyze active memories and return bounded candidate lists."""
         eligible = sorted(
-            (
-                memory
-                for memory in memories
-                if memory.status == MemoryStatus.ACTIVE
-            ),
+            (memory for memory in memories if memory.status == MemoryStatus.ACTIVE),
             key=lambda memory: str(memory.memory_id),
         )
 
@@ -123,7 +136,7 @@ class MemoryDiscoveryEngine:
         conflict_limit = self.config.max_conflict_candidates_per_job
 
         for index, first in enumerate(eligible):
-            for second in eligible[index + 1:]:
+            for second in eligible[index + 1 :]:
                 if first.scope != second.scope:
                     continue
                 first_id = str(first.memory_id)
@@ -135,10 +148,7 @@ class MemoryDiscoveryEngine:
                     second.content,
                 )
 
-                if (
-                    similarity >= 0.8
-                    and len(duplicates) < duplicate_limit
-                ):
+                if similarity >= 0.8 and len(duplicates) < duplicate_limit:
                     duplicates.append(
                         DuplicateCandidate(
                             first_memory_id=first_id,
@@ -150,20 +160,14 @@ class MemoryDiscoveryEngine:
 
                 shared_entities = self._shared_entities(first, second)
 
-                if (
-                    shared_entities
-                    and len(relationships) < relationship_limit
-                ):
+                if shared_entities and len(relationships) < relationship_limit:
                     relationships.append(
                         RelationshipCandidate(
                             first_memory_id=first_id,
                             second_memory_id=second_id,
                             relation_type="shares_entity",
                             confidence=0.8,
-                            reason=(
-                                "Shared entity IDs: "
-                                + ", ".join(shared_entities)
-                            ),
+                            reason=("Shared entity IDs: " + ", ".join(shared_entities)),
                         )
                     )
 
@@ -179,8 +183,7 @@ class MemoryDiscoveryEngine:
                             first_memory_id=first_id,
                             second_memory_id=second_id,
                             reason=(
-                                "Matching token sets with differing "
-                                "negation signals"
+                                "Matching token sets with differing negation signals"
                             ),
                             confidence=0.6,
                         )
@@ -188,16 +191,13 @@ class MemoryDiscoveryEngine:
 
         if len(memories) > len(eligible):
             warnings.append(
-                "Input was filtered or truncated to the configured "
-                "active-memory limit."
+                "Input was filtered or truncated to the configured active-memory limit."
             )
 
         return DiscoveryResult(
             duplicate_candidates=tuple(duplicates),
             relationship_candidates=tuple(relationships),
             conflict_candidates=tuple(conflicts),
-            examined_memory_ids=tuple(
-                str(memory.memory_id) for memory in eligible
-            ),
+            examined_memory_ids=tuple(str(memory.memory_id) for memory in eligible),
             warnings=tuple(warnings),
         )

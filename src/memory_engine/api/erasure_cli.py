@@ -20,7 +20,9 @@ def replay_erasures_from_file(
     """Re-apply exported tombstone records to a restored database."""
     repo = SQLiteMemoryRepository(db_path)
     svc = PersistentMemoryService(repo)
-    obj_store = ObjectStore(objects_dir) if objects_dir and objects_dir.exists() else None
+    obj_store = (
+        ObjectStore(objects_dir) if objects_dir and objects_dir.exists() else None
+    )
     raw_text = tombstones_file.read_text(encoding="utf-8").strip()
     if not raw_text:
         return 0
@@ -29,7 +31,9 @@ def replay_erasures_from_file(
 
         tl = TombstoneLog(tombstones_file)
         if not tl.verify_chain():
-            raise RuntimeError(f"Tombstone log hash chain verification failed: {tombstones_file}")
+            raise RuntimeError(
+                f"Tombstone log hash chain verification failed: {tombstones_file}"
+            )
         tombstones = tl.read_all()
     else:
         tombstones = json.loads(raw_text)
@@ -67,17 +71,34 @@ def replay_erasures_from_file(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Replay erasure tombstones onto a restored DB")
+    parser = argparse.ArgumentParser(
+        description="Replay erasure tombstones onto a restored DB"
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_replay = sub.add_parser("replay-erasures", help="Re-apply tombstones JSON to a restored DB")
-    p_replay.add_argument("--db", required=True, type=Path, help="Path to restored memories.sqlite3")
-    p_replay.add_argument("--tombstones", required=True, type=Path, help="Path to tombstones JSON file")
-    p_replay.add_argument("--objects-dir", type=Path, default=None, help="Optional ObjectStore root")
+    p_replay = sub.add_parser(
+        "replay-erasures", help="Re-apply tombstones JSON to a restored DB"
+    )
+    p_replay.add_argument(
+        "--db", required=True, type=Path, help="Path to restored memories.sqlite3"
+    )
+    p_replay.add_argument(
+        "--tombstones", required=True, type=Path, help="Path to tombstones JSON file"
+    )
+    p_replay.add_argument(
+        "--objects-dir", type=Path, default=None, help="Optional ObjectStore root"
+    )
 
-    p_sync = sub.add_parser("sync-tombstones", help="Copy verified tombstone JSONL log to backup destination")
-    p_sync.add_argument("--src", required=True, type=Path, help="Source tombstones.jsonl")
-    p_sync.add_argument("--dst", required=True, type=Path, help="Destination tombstones.jsonl")
+    p_sync = sub.add_parser(
+        "sync-tombstones",
+        help="Copy verified tombstone JSONL log to backup destination",
+    )
+    p_sync.add_argument(
+        "--src", required=True, type=Path, help="Source tombstones.jsonl"
+    )
+    p_sync.add_argument(
+        "--dst", required=True, type=Path, help="Destination tombstones.jsonl"
+    )
 
     args = parser.parse_args()
     if args.command == "replay-erasures":

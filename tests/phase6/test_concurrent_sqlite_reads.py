@@ -17,7 +17,9 @@ from memory_engine.storage.sqlite_memory_repository import SQLiteMemoryRepositor
 
 def test_sqlite_reads_do_not_block_on_service_write_lock(tmp_path: Path) -> None:
     repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
-    ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+    ev_reg = EvidenceRegistry(
+        tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
 
     ev_a = ev_reg.prepare(b"tenant-A secret", source="test", tenant_id="tA")
@@ -61,7 +63,9 @@ def test_sqlite_reads_do_not_block_on_service_write_lock(tmp_path: Path) -> None
         t0 = time.monotonic()
         got = svc.get(mem_a.memory_id, tenant_id="tA")
         assert got.content == "tenant-A secret"
-        assert svc.sum_active_content_length(tenant_id="tA", scope="user") == len("tenant-A secret")
+        assert svc.sum_active_content_length(tenant_id="tA", scope="user") == len(
+            "tenant-A secret"
+        )
         assert len(svc.list_scoped_memories(tenant_id="tA", scope="user")) == 1
         assert (time.monotonic() - t0) < 1.0
         # Tenant isolation must still hold while lock-free
@@ -77,7 +81,9 @@ def test_sqlite_reads_do_not_block_on_service_write_lock(tmp_path: Path) -> None
 
 def test_concurrent_readers_and_writer_preserve_isolation(tmp_path: Path) -> None:
     repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
-    ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+    ev_reg = EvidenceRegistry(
+        tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
 
     def _seed(tenant: str, text: str) -> Memory:
@@ -101,7 +107,9 @@ def test_concurrent_readers_and_writer_preserve_isolation(tmp_path: Path) -> Non
         for _ in range(25):
             got = svc.get(m_a.memory_id, tenant_id="tA")
             assert got.tenant_id == "tA"
-            assert svc.sum_active_content_length(tenant_id="tB", scope="user") == len("beta")
+            assert svc.sum_active_content_length(tenant_id="tB", scope="user") == len(
+                "beta"
+            )
         return 25
 
     def _write_worker() -> int:

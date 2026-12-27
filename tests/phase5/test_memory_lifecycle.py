@@ -19,9 +19,7 @@ from memory_engine.storage.canonical_repository import (
 @pytest.fixture
 def memory_service(tmp_path):
     """Create a persistent memory service backed by isolated SQLite storage."""
-    repository = SQLiteMemoryRepository(
-        tmp_path / "memories.sqlite3"
-    )
+    repository = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
 
     return PersistentMemoryService(repository)
 
@@ -81,9 +79,7 @@ def test_update_increments_memory_version(
     )
 
     assert updated.version == 2
-    assert updated.content == (
-        "The user prefers C++ for advanced DSA practice."
-    )
+    assert updated.content == ("The user prefers C++ for advanced DSA practice.")
 
     stored = memory_service.get(created.memory_id)
 
@@ -152,9 +148,7 @@ def test_create_and_update_generate_durable_events(
         content="Updated canonical memory.",
     )
 
-    events = memory_service.list_events_for_memory(
-        created.memory_id
-    )
+    events = memory_service.list_events_for_memory(created.memory_id)
 
     assert len(events) == 2
 
@@ -185,9 +179,7 @@ def test_archive_transitions_memory_status_and_records_event(
     assert stored.version == 2
     assert stored.status == archived.status
 
-    events = memory_service.list_events_for_memory(
-        created.memory_id
-    )
+    events = memory_service.list_events_for_memory(created.memory_id)
 
     assert len(events) == 2
     assert events[-1].memory_version == 2
@@ -214,9 +206,7 @@ def test_supersede_transitions_memory_and_records_event(
     assert stored.version == 2
     assert stored.status == superseded.status
 
-    events = memory_service.list_events_for_memory(
-        created.memory_id
-    )
+    events = memory_service.list_events_for_memory(created.memory_id)
 
     assert len(events) == 2
     assert events[-1].memory_version == 2

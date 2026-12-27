@@ -46,7 +46,9 @@ def test_regex_pii_redactor_masks_common_patterns() -> None:
     assert "[REDACTED_TOKEN]" in redacted
 
 
-def test_orchestrator_applies_pii_redaction_when_enabled(tmp_path: Path, monkeypatch) -> None:
+def test_orchestrator_applies_pii_redaction_when_enabled(
+    tmp_path: Path, monkeypatch
+) -> None:
     repo = SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
     obj = ObjectStore(tmp_path / "objects")
     ev = EvidenceRegistry(tmp_path / "evidence", obj, sqlite_repository=repo)
@@ -75,7 +77,9 @@ def test_orchestrator_applies_pii_redaction_when_enabled(tmp_path: Path, monkeyp
     assert "[REDACTED_EMAIL]" in res_on.memory.content
 
 
-def test_pii_redaction_applied_on_create_patch_and_dream_writes(tmp_path: Path, monkeypatch) -> None:
+def test_pii_redaction_applied_on_create_patch_and_dream_writes(
+    tmp_path: Path, monkeypatch
+) -> None:
     from fastapi.testclient import TestClient
 
     from memory_engine.api.app import app
@@ -98,7 +102,11 @@ def test_pii_redaction_applied_on_create_patch_and_dream_writes(tmp_path: Path, 
         # POST /v1/memories redacts content AND evidence blob (original not retained)
         r_create = client.post(
             "/v1/memories",
-            json={"content": "Contact dave@example.com ASAP", "source": "api", "scope": "user"},
+            json={
+                "content": "Contact dave@example.com ASAP",
+                "source": "api",
+                "scope": "user",
+            },
         )
         assert r_create.status_code == 201
         created = r_create.json()
@@ -106,7 +114,11 @@ def test_pii_redaction_applied_on_create_patch_and_dream_writes(tmp_path: Path, 
         assert "[REDACTED_EMAIL]" in created["content"]
 
         # Verify evidence blob does not retain original email
-        ev_rec = repo.get_evidence(ev_id := __import__("memory_engine.kernel.ids", fromlist=["EvidenceId"]).EvidenceId(value=created["evidence_ids"][0]))
+        ev_rec = repo.get_evidence(
+            ev_id := __import__(
+                "memory_engine.kernel.ids", fromlist=["EvidenceId"]
+            ).EvidenceId(value=created["evidence_ids"][0])
+        )
         raw_blob = obj.get(ev_rec.content_hash, tenant_id="default").decode("utf-8")
         assert "dave@example.com" not in raw_blob
         assert "[REDACTED_EMAIL]" in raw_blob
@@ -141,7 +153,9 @@ def test_pii_redaction_covers_dream_merge_and_relationship_reason(
     svc = PersistentMemoryService(repo)
 
     e1 = ev.register(b"Contact [REDACTED_EMAIL] for project Apollo", source="chat")
-    e2 = ev.register(b"Please contact [REDACTED_EMAIL] for project Apollo", source="chat")
+    e2 = ev.register(
+        b"Please contact [REDACTED_EMAIL] for project Apollo", source="chat"
+    )
     m1 = svc.create(
         Memory(
             memory_id=MemoryId.new(),

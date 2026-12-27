@@ -37,8 +37,16 @@ def test_check_rss_growth_fails_on_growing_series() -> None:
         {"rss_mb": 560.0},
         {"rss_mb": 650.0},
     ]
-    with pytest.raises(AssertionError, match="Sustained RSS growth detected on container:cognitive-memory-api"):
-        rb.check_rss_growth(samples, source="container:cognitive-memory-api", max_growth_pct=20.0, min_growth_mb=64.0)
+    with pytest.raises(
+        AssertionError,
+        match="Sustained RSS growth detected on container:cognitive-memory-api",
+    ):
+        rb.check_rss_growth(
+            samples,
+            source="container:cognitive-memory-api",
+            max_growth_pct=20.0,
+            min_growth_mb=64.0,
+        )
 
 
 def test_check_rss_growth_allows_flat_and_warmup_jump() -> None:
@@ -61,11 +69,15 @@ def test_check_rss_growth_allows_flat_and_warmup_jump() -> None:
 def test_rss_mb_fails_loudly_when_docker_stats_fails(monkeypatch) -> None:
     rb = _load_run_benchmark()
     monkeypatch.setattr(rb, "_container_rss_mb", lambda _name: None)
-    with pytest.raises(RuntimeError, match="Refusing to fall back to client self_process RSS"):
+    with pytest.raises(
+        RuntimeError, match="Refusing to fall back to client self_process RSS"
+    ):
         rb._rss_mb("cognitive-memory-api")
 
 
-def test_non_chat_503_outside_fault_window_fails_error_rate_gate(tmp_path: Path) -> None:
+def test_non_chat_503_outside_fault_window_fails_error_rate_gate(
+    tmp_path: Path,
+) -> None:
     rb = _load_run_benchmark()
 
     class _Ret503Handler(BaseHTTPRequestHandler):
@@ -93,7 +105,9 @@ def test_non_chat_503_outside_fault_window_fails_error_rate_gate(tmp_path: Path)
     t.start()
     try:
         keys = tmp_path / "keys.json"
-        keys.write_text(json.dumps([{"tenant_id": "t1", "api_key": "k"}]), encoding="utf-8")
+        keys.write_text(
+            json.dumps([{"tenant_id": "t1", "api_key": "k"}]), encoding="utf-8"
+        )
         with pytest.raises(AssertionError, match="Outside-fault error rate"):
             rb.run_benchmark(
                 mode="smoke",

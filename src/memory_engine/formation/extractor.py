@@ -68,24 +68,71 @@ class EntityExtractor:
     }
 
     STOP_PROPER = {
-        "The", "This", "That", "These", "Those", "User", "Assistant",
-        "System", "Human", "AI", "I", "We", "They", "He", "She", "It",
-        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
-        "Saturday", "Sunday", "January", "February", "March", "April",
-        "May", "June", "July", "August", "September", "October",
-        "November", "December", "Yes", "No", "Okay", "Sure", "Actually",
-        "Currently", "Now", "Also", "However", "Please", "Thanks",
+        "The",
+        "This",
+        "That",
+        "These",
+        "Those",
+        "User",
+        "Assistant",
+        "System",
+        "Human",
+        "AI",
+        "I",
+        "We",
+        "They",
+        "He",
+        "She",
+        "It",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+        "Yes",
+        "No",
+        "Okay",
+        "Sure",
+        "Actually",
+        "Currently",
+        "Now",
+        "Also",
+        "However",
+        "Please",
+        "Thanks",
     }
 
     @staticmethod
-    def deterministic_entity_id(name: str, scope: str = "user", *, tenant_id: str = "default") -> EntityId:
+    def deterministic_entity_id(
+        name: str, scope: str = "user", *, tenant_id: str = "default"
+    ) -> EntityId:
         """Generate a stable UUIDv5 EntityId for a normalized entity name within a tenant/scope."""
         normalized = " ".join(name.casefold().split())
         return EntityId(
-            value=str(uuid5(NAMESPACE_URL, f"cognitive-entity:{tenant_id}:{scope}:{normalized}"))
+            value=str(
+                uuid5(
+                    NAMESPACE_URL, f"cognitive-entity:{tenant_id}:{scope}:{normalized}"
+                )
+            )
         )
 
-    def extract(self, text: str, *, scope: str = "user", tenant_id: str = "default") -> tuple[Entity, ...]:
+    def extract(
+        self, text: str, *, scope: str = "user", tenant_id: str = "default"
+    ) -> tuple[Entity, ...]:
         """Extract canonical Entity objects from raw text."""
         found: dict[str, Entity] = {}
 
@@ -93,7 +140,11 @@ class EntityExtractor:
         lower_tokens = set(re.findall(r"[a-z0-9+#.-]+", text.casefold()))
         for keyword, entity_type in self.KNOWN_TECH_ENTITIES.items():
             if keyword in lower_tokens:
-                display = keyword.upper() if keyword in {"aws", "gcp", "ai"} else keyword.capitalize()
+                display = (
+                    keyword.upper()
+                    if keyword in {"aws", "gcp", "ai"}
+                    else keyword.capitalize()
+                )
                 if keyword == "fastapi":
                     display = "FastAPI"
                 elif keyword == "falkordb":
@@ -104,7 +155,9 @@ class EntityExtractor:
                     display = "Qdrant"
                 elif keyword == "sqlite":
                     display = "SQLite"
-                eid = self.deterministic_entity_id(display, scope=scope, tenant_id=tenant_id)
+                eid = self.deterministic_entity_id(
+                    display, scope=scope, tenant_id=tenant_id
+                )
                 found[str(eid)] = Entity(
                     entity_id=eid,
                     name=display,
@@ -115,12 +168,18 @@ class EntityExtractor:
                 )
 
         # 2. Multi-word capitalized phrases (e.g. "Project Orion", "Aditya Sharma")
-        for match in re.finditer(r"\b([A-Z][a-zA-Z0-9]+(?:\s+[A-Z][a-zA-Z0-9]+)+)\b", text):
+        for match in re.finditer(
+            r"\b([A-Z][a-zA-Z0-9]+(?:\s+[A-Z][a-zA-Z0-9]+)+)\b", text
+        ):
             phrase = match.group(1).strip()
             parts = phrase.split()
             if all(p in self.STOP_PROPER for p in parts):
                 continue
-            entity_type = "project" if parts[0].lower() in {"project", "team", "app", "service"} else "entity"
+            entity_type = (
+                "project"
+                if parts[0].lower() in {"project", "team", "app", "service"}
+                else "entity"
+            )
             eid = self.deterministic_entity_id(phrase, scope=scope, tenant_id=tenant_id)
             found.setdefault(
                 str(eid),
@@ -156,11 +215,55 @@ class EntityExtractor:
 class TemporalExtractor:
     """Extract temporal bounds and MemoryType hints from text."""
 
-    PREFERENCE_MARKERS = ("prefer", "prefers", "favorite", "favourite", "like ", "likes ", "love ", "hate ", "dislike")
-    PROCEDURAL_MARKERS = ("how to", "step 1", "steps:", "workflow", "run `", "command", "deploy by", "always run")
-    TEMPORAL_MARKERS = ("currently", "now ", "until ", "since ", "deadline", "next week", "yesterday", "today", "in 202")
-    EPISODIC_MARKERS = ("met with", "deployed", "had a meeting", "discussed", "happened", "yesterday", "last week")
-    REFLECTIVE_MARKERS = ("learned that", "lesson:", "retrospective", "insight:", "pattern:", "takeaway")
+    PREFERENCE_MARKERS = (
+        "prefer",
+        "prefers",
+        "favorite",
+        "favourite",
+        "like ",
+        "likes ",
+        "love ",
+        "hate ",
+        "dislike",
+    )
+    PROCEDURAL_MARKERS = (
+        "how to",
+        "step 1",
+        "steps:",
+        "workflow",
+        "run `",
+        "command",
+        "deploy by",
+        "always run",
+    )
+    TEMPORAL_MARKERS = (
+        "currently",
+        "now ",
+        "until ",
+        "since ",
+        "deadline",
+        "next week",
+        "yesterday",
+        "today",
+        "in 202",
+    )
+    EPISODIC_MARKERS = (
+        "met with",
+        "deployed",
+        "had a meeting",
+        "discussed",
+        "happened",
+        "yesterday",
+        "last week",
+    )
+    REFLECTIVE_MARKERS = (
+        "learned that",
+        "lesson:",
+        "retrospective",
+        "insight:",
+        "pattern:",
+        "takeaway",
+    )
 
     def extract(
         self,
@@ -175,7 +278,10 @@ class TemporalExtractor:
         valid_from: datetime | None = None
         valid_until: datetime | None = None
 
-        if any(m in lower for m in (" currently ", " now ", " switched to ", " starting today ")):
+        if any(
+            m in lower
+            for m in (" currently ", " now ", " switched to ", " starting today ")
+        ):
             valid_from = now
         elif " yesterday " in lower:
             valid_from = now - timedelta(days=1)
@@ -234,7 +340,9 @@ class EpisodeSegmenter:
         max_turns_per_episode: int = 2,
     ) -> list[EpisodeDraft]:
         """Segment a conversation transcript into EpisodeDraft objects."""
-        lines = [line.strip() for line in conversation_text.splitlines() if line.strip()]
+        lines = [
+            line.strip() for line in conversation_text.splitlines() if line.strip()
+        ]
         if not lines:
             return []
 
@@ -245,7 +353,9 @@ class EpisodeSegmenter:
                 turns.append((match.group(1).strip(), match.group(2).strip()))
             else:
                 # Split long unprefixed paragraphs into sentence chunks if needed
-                sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", line) if s.strip()]
+                sentences = [
+                    s.strip() for s in re.split(r"(?<=[.!?])\s+", line) if s.strip()
+                ]
                 for sent in sentences:
                     turns.append(("User", sent))
 
@@ -254,13 +364,23 @@ class EpisodeSegmenter:
             chunk = turns[idx : idx + max_turns_per_episode]
             speakers = tuple(dict.fromkeys(speaker for speaker, _ in chunk))
             # Prefer user statements as primary memory content, keeping assistant context if needed
-            user_statements = [msg for spk, msg in chunk if spk.casefold() in {"user", "human", "aditya"}]
-            combined = " ".join(user_statements) if user_statements else " ".join(msg for _, msg in chunk)
+            user_statements = [
+                msg
+                for spk, msg in chunk
+                if spk.casefold() in {"user", "human", "aditya"}
+            ]
+            combined = (
+                " ".join(user_statements)
+                if user_statements
+                else " ".join(msg for _, msg in chunk)
+            )
             combined = " ".join(combined.split())
             if not combined:
                 continue
 
-            entities = self.entity_extractor.extract(combined, scope=scope, tenant_id=tenant_id)
+            entities = self.entity_extractor.extract(
+                combined, scope=scope, tenant_id=tenant_id
+            )
             temporal = self.temporal_extractor.extract(combined)
             memory_type = temporal.memory_type_hint or (
                 MemoryType.EPISODIC if len(chunk) > 1 else MemoryType.SEMANTIC

@@ -40,7 +40,9 @@ def assert_no_residue(
         conn = sqlite3.connect(db_path)
         tables = [
             r[0]
-            for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
             if r[0] not in skip
         ]
         for table in tables:
@@ -60,8 +62,12 @@ def assert_no_residue(
             path_str = str(file_path)
             raw_text = file_path.read_bytes().decode("utf-8", errors="ignore")
             for needle in needles:
-                assert needle not in path_str, f"Residue {needle!r} in object path {path_str}"
-                assert needle not in raw_text, f"Residue {needle!r} in object content {path_str}"
+                assert needle not in path_str, (
+                    f"Residue {needle!r} in object path {path_str}"
+                )
+                assert needle not in raw_text, (
+                    f"Residue {needle!r} in object content {path_str}"
+                )
 
     points, _ = vector_index.client.scroll(
         collection_name=vector_index.collection_name,
@@ -71,14 +77,20 @@ def assert_no_residue(
     for point in points:
         payload_str = repr(point.payload)
         for needle in needles:
-            assert needle not in payload_str, f"Residue {needle!r} found in Qdrant payload {payload_str}"
+            assert needle not in payload_str, (
+                f"Residue {needle!r} found in Qdrant payload {payload_str}"
+            )
 
-    graph_dump = repr((graph._memories, graph._entities, graph._mentions, graph._memory_relations))
+    graph_dump = repr(
+        (graph._memories, graph._entities, graph._mentions, graph._memory_relations)
+    )
     for needle in needles:
         assert needle not in graph_dump, f"Residue {needle!r} found in graph dump"
 
 
-def test_erase_tenant_leaves_zero_residue_in_every_store_and_table(tmp_path: Path, monkeypatch) -> None:
+def test_erase_tenant_leaves_zero_residue_in_every_store_and_table(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.setenv("MEMORY_KEY_PEPPER", "test-pepper-at-least-16-chars")
     main_db = tmp_path / "memories.sqlite3"
     dream_db = tmp_path / "dream.sqlite3"
@@ -97,7 +109,9 @@ def test_erase_tenant_leaves_zero_residue_in_every_store_and_table(tmp_path: Pat
     tenant = "tenant_victim"
 
     # Seed EVERY store & table for tenant_victim
-    ApiKeyStore(main_db).create_key(tenant_id=tenant, name="victim-key", scopes=["read", "write"])
+    ApiKeyStore(main_db).create_key(
+        tenant_id=tenant, name="victim-key", scopes=["read", "write"]
+    )
     repo.check_and_increment_daily_quota(tenant, max_per_day=1000)
     repo.claim_idempotency_key(
         f"tenant:{tenant}:key:abc",
@@ -107,7 +121,13 @@ def test_erase_tenant_leaves_zero_residue_in_every_store_and_table(tmp_path: Pat
         request_hash="deadbeef",
         ttl_seconds=3600,
     )
-    ent = Entity(entity_id=EntityId.new(), name="VictimCorp", entity_type="org", scope="user", tenant_id=tenant)
+    ent = Entity(
+        entity_id=EntityId.new(),
+        name="VictimCorp",
+        entity_type="org",
+        scope="user",
+        tenant_id=tenant,
+    )
     repo.upsert_entity(ent)
     graph.upsert_entity(ent)
 
@@ -159,5 +179,7 @@ def test_erase_tenant_leaves_zero_residue_in_every_store_and_table(tmp_path: Pat
     )
 
     # Bystander untouched
-    assert repo.get(mem_b.memory_id, tenant_id="tenant_safe").content == "bystander data"
+    assert (
+        repo.get(mem_b.memory_id, tenant_id="tenant_safe").content == "bystander data"
+    )
     assert obj_store.exists(ev_b.content_hash, tenant_id="tenant_safe")

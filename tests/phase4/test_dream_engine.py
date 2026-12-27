@@ -225,7 +225,6 @@ def make_candidate_memory(
     )
 
 
-
 def test_candidate_selector_excludes_inactive_memories():
     selector = DreamCandidateSelector()
 
@@ -297,9 +296,7 @@ def test_candidate_selector_prioritizes_importance():
 
 
 def test_candidate_selector_respects_job_limit():
-    selector = DreamCandidateSelector(
-        DreamConfig(max_memories_per_job=2)
-    )
+    selector = DreamCandidateSelector(DreamConfig(max_memories_per_job=2))
 
     memories = [
         make_candidate_memory(
@@ -330,7 +327,6 @@ def test_candidate_selector_does_not_mutate_memories():
 
     assert memory.version == original_version
     assert memory.content == original_content
-
 
 
 def test_discovery_finds_duplicate_candidates():
@@ -439,7 +435,6 @@ def test_discovery_does_not_mutate_canonical_memories():
 
     assert first == original_first
     assert second == original_second
-
 
 
 def test_consolidation_proposes_duplicate_review():
@@ -572,6 +567,7 @@ def test_consolidation_does_not_auto_apply_mutations():
     assert result.decisions[0].requires_review is True
     assert result.decisions[0].metadata["mutation_applied"] is False
 
+
 def test_orchestrator_returns_none_for_empty_queue(tmp_path):
     queue = DreamQueue(tmp_path / "dream_queue.sqlite3")
     service = PersistentMemoryService(
@@ -609,10 +605,7 @@ def test_orchestrator_completes_job_and_persists_state(tmp_path):
     assert execution.job.status == DreamJobStatus.COMPLETED
     assert execution.result.job_id == job.job_id
     assert execution.result.mutations_applied == 0
-    assert (
-        queue.get(job.job_id).status
-        == DreamJobStatus.COMPLETED
-    )
+    assert queue.get(job.job_id).status == DreamJobStatus.COMPLETED
 
 
 def test_orchestrator_does_not_mutate_canonical_memories(tmp_path):
@@ -664,8 +657,12 @@ def test_orchestrator_persists_discovered_relationship_in_graph(tmp_path):
         SQLiteMemoryRepository(tmp_path / "memories.sqlite3")
     )
     shared_entity = EntityId.new()
-    first = replace(make_candidate_memory("dream-related-first"), entity_ids=(shared_entity,))
-    second = replace(make_candidate_memory("dream-related-second"), entity_ids=(shared_entity,))
+    first = replace(
+        make_candidate_memory("dream-related-first"), entity_ids=(shared_entity,)
+    )
+    second = replace(
+        make_candidate_memory("dream-related-second"), entity_ids=(shared_entity,)
+    )
     service.create(first)
     service.create(second)
     graph = Graph()
@@ -686,11 +683,12 @@ def test_orchestrator_persists_discovered_relationship_in_graph(tmp_path):
     assert params["status"] == "active"
     assert params["relation_type"] == "shares_entity"
 
+
 def test_orchestrator_retries_transient_failure(
     tmp_path,
     monkeypatch,
 ):
-        
+
     from memory_engine.dreaming import DreamOrchestrator
     from memory_engine.storage.persistent_memory_service import (
         PersistentMemoryService,
@@ -805,4 +803,3 @@ def test_orchestrator_marks_job_failed_after_retry_limit(
 
     # No further attempt should be available.
     assert orchestrator.run_next() is None
-

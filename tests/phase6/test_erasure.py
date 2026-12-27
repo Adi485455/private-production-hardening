@@ -72,15 +72,21 @@ def _setup(tmp_path: Path):
     return db_path, repo, obj_store, ev_reg, vec, graph, svc, dream_queue, dream_orch
 
 
-def test_erase_single_memory_removes_from_all_stores_and_preserves_other_tenant(tmp_path: Path, monkeypatch) -> None:
+def test_erase_single_memory_removes_from_all_stores_and_preserves_other_tenant(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.setenv("MEMORY_KEY_PEPPER", "test-pepper-at-least-16-chars")
     monkeypatch.delenv("MEMORY_API_KEYS", raising=False)
     get_rate_limiter().reset()
 
     db_path, repo, obj_store, ev_reg, vec, graph, svc, _, dream_orch = _setup(tmp_path)
     key_store = ApiKeyStore(db_path)
-    _, plat_key = key_store.create_key(tenant_id="ops", name="plat", scopes=["platform_admin", "read", "write"])
-    _, ta_admin_key = key_store.create_key(tenant_id="tenant_a", name="ta-admin", scopes=["tenant_admin", "read", "write"])
+    _, plat_key = key_store.create_key(
+        tenant_id="ops", name="plat", scopes=["platform_admin", "read", "write"]
+    )
+    _, ta_admin_key = key_store.create_key(
+        tenant_id="tenant_a", name="ta-admin", scopes=["tenant_admin", "read", "write"]
+    )
 
     secret_a = "SUPER_SECRET_USER_A_DATA_987654"
     secret_b = "TENANT_B_SAFE_DATA_123456"
@@ -146,7 +152,9 @@ def test_erase_single_memory_removes_from_all_stores_and_preserves_other_tenant(
         assert r_404.status_code == 404
 
         # Tombstone listing works and contains NO secret content
-        r_ts = client.get("/v1/admin/erasures?tenant_id=tenant_a", headers={"X-API-Key": plat_key})
+        r_ts = client.get(
+            "/v1/admin/erasures?tenant_id=tenant_a", headers={"X-API-Key": plat_key}
+        )
         assert r_ts.status_code == 200
         assert r_ts.json()["count"] == 1
         assert secret_a not in r_ts.text
@@ -155,9 +163,26 @@ def test_erase_single_memory_removes_from_all_stores_and_preserves_other_tenant(
 
     # Verify unrecoverable from SQLite tables, ObjectStore, VectorIndex, Graph
     conn = sqlite3.connect(db_path)
-    assert conn.execute("SELECT COUNT(*) FROM memories WHERE memory_id = ?", (str(mem_a.memory_id),)).fetchone()[0] == 0
-    assert conn.execute("SELECT COUNT(*) FROM domain_events WHERE memory_id = ?", (str(mem_a.memory_id),)).fetchone()[0] == 0
-    assert conn.execute("SELECT COUNT(*) FROM evidence_records WHERE evidence_id = ?", (str(ev_a.evidence_id),)).fetchone()[0] == 0
+    assert (
+        conn.execute(
+            "SELECT COUNT(*) FROM memories WHERE memory_id = ?", (str(mem_a.memory_id),)
+        ).fetchone()[0]
+        == 0
+    )
+    assert (
+        conn.execute(
+            "SELECT COUNT(*) FROM domain_events WHERE memory_id = ?",
+            (str(mem_a.memory_id),),
+        ).fetchone()[0]
+        == 0
+    )
+    assert (
+        conn.execute(
+            "SELECT COUNT(*) FROM evidence_records WHERE evidence_id = ?",
+            (str(ev_a.evidence_id),),
+        ).fetchone()[0]
+        == 0
+    )
     conn.close()
 
     assert not obj_store.exists(ev_a.content_hash, tenant_id="tenant_a")
@@ -171,18 +196,30 @@ def test_erase_single_memory_removes_from_all_stores_and_preserves_other_tenant(
     assert str(mem_b.memory_id) in graph._memories
 
 
-def test_erase_tenant_wipes_every_store_and_leaves_other_tenant_intact(tmp_path: Path, monkeypatch) -> None:
+def test_erase_tenant_wipes_every_store_and_leaves_other_tenant_intact(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.setenv("MEMORY_KEY_PEPPER", "test-pepper-at-least-16-chars")
     monkeypatch.delenv("MEMORY_API_KEYS", raising=False)
     get_rate_limiter().reset()
 
-    db_path, repo, obj_store, ev_reg, vec, graph, svc, dream_queue, dream_orch = _setup(tmp_path)
+    db_path, repo, obj_store, ev_reg, vec, graph, svc, dream_queue, dream_orch = _setup(
+        tmp_path
+    )
     key_store = ApiKeyStore(db_path)
-    _, plat_key = key_store.create_key(tenant_id="ops", name="plat", scopes=["platform_admin", "read", "write"])
+    _, plat_key = key_store.create_key(
+        tenant_id="ops", name="plat", scopes=["platform_admin", "read", "write"]
+    )
     key_store.create_key(tenant_id="tenant_a", name="ta-rw", scopes=["read", "write"])
 
     secret_a = "TENANT_A_PRIVATE_TOKEN_XYZ"
-    ent_a = Entity(entity_id=EntityId.new(), name="Acme", entity_type="org", scope="user", tenant_id="tenant_a")
+    ent_a = Entity(
+        entity_id=EntityId.new(),
+        name="Acme",
+        entity_type="org",
+        scope="user",
+        tenant_id="tenant_a",
+    )
     repo.upsert_entity(ent_a)
     graph.upsert_entity(ent_a)
 
@@ -219,7 +256,9 @@ def test_erase_tenant_wipes_every_store_and_leaves_other_tenant_intact(tmp_path:
     app.dependency_overrides[get_dream_orchestrator] = lambda: dream_orch
     try:
         client = TestClient(app)
-        resp = client.delete("/v1/admin/tenants/tenant_a", headers={"X-API-Key": plat_key})
+        resp = client.delete(
+            "/v1/admin/tenants/tenant_a", headers={"X-API-Key": plat_key}
+        )
         assert resp.status_code == 200
         data = resp.json()
         assert data["erased"] is True

@@ -54,7 +54,9 @@ def test_retrieve_hydrates_evidence_only_for_top_limit_once(tmp_path: Path) -> N
 
     with (
         patch.object(ev_reg, "get", wraps=ev_reg.get) as spy_get,
-        patch.object(ev_reg, "get_content_for", wraps=ev_reg.get_content_for) as spy_content_for,
+        patch.object(
+            ev_reg, "get_content_for", wraps=ev_reg.get_content_for
+        ) as spy_content_for,
     ):
         out = engine.retrieve("candidate note", scope="user", tenant_id="t1", limit=2)
 

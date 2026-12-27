@@ -28,9 +28,7 @@ class PersistentMemoryService:
 
     def __init__(
         self,
-        repository: (
-            CanonicalMemoryRepository | SQLiteMemoryRepository
-        ),
+        repository: (CanonicalMemoryRepository | SQLiteMemoryRepository),
         manager: MemoryManager | None = None,
         event_store: DomainEventStore | None = None,
         index_synchronizer: IndexSynchronizer | None = None,
@@ -40,16 +38,12 @@ class PersistentMemoryService:
         self.manager = manager or MemoryManager()
         self._lock = RLock()
 
-        self._sqlite_mode = isinstance(
-            repository, SQLiteMemoryRepository
-        )
+        self._sqlite_mode = isinstance(repository, SQLiteMemoryRepository)
 
         if self._sqlite_mode:
             self.event_store = None
         else:
-            self.event_store = event_store or DomainEventStore(
-                repository.root
-            )
+            self.event_store = event_store or DomainEventStore(repository.root)
 
         # Restore existing memories into in-memory manager only for non-SQLite stores.
         # In SQLite mode, SQLite is the single source of truth; keeping a full copy
@@ -60,11 +54,15 @@ class PersistentMemoryService:
         from collections import OrderedDict
 
         self._scope_len_lock = RLock()
-        self._scope_len_cache: OrderedDict[tuple[str, str], tuple[float, int]] = OrderedDict()
+        self._scope_len_cache: OrderedDict[tuple[str, str], tuple[float, int]] = (
+            OrderedDict()
+        )
         self._scope_len_cache_max = 10_000
         self._scope_len_cache_ttl_s = 30.0
 
-    def _invalidate_scope_len(self, tenant_id: str | None = None, scope: str | None = None) -> None:
+    def _invalidate_scope_len(
+        self, tenant_id: str | None = None, scope: str | None = None
+    ) -> None:
         with self._scope_len_lock:
             if tenant_id is None:
                 self._scope_len_cache.clear()
@@ -89,13 +87,9 @@ class PersistentMemoryService:
         """Return durable events for a specific memory."""
         with self._lock:
             if self._sqlite_mode:
-                return self.repository.list_events_for_memory(
-                    memory_id
-                )
+                return self.repository.list_events_for_memory(memory_id)
 
-            return self.event_store.list_events_for_memory(
-                memory_id
-            )
+            return self.event_store.list_events_for_memory(memory_id)
 
     def create(self, memory: Memory, *, evidence: Evidence | None = None) -> Memory:
         """Persist a new memory and its creation event (and optional evidence atomically)."""
@@ -125,8 +119,8 @@ class PersistentMemoryService:
                 try:
                     self.index_synchronizer.sync_memory(memory)
                 except Exception:
-                 # Canonical persistence has already succeeded.
-                 # The durable outbox allows synchronization to be retried.
+                    # Canonical persistence has already succeeded.
+                    # The durable outbox allows synchronization to be retried.
                     pass
 
             return memory
@@ -145,7 +139,10 @@ class PersistentMemoryService:
             from memory_engine.resilience import configured_index_sync_max_queue_depth
 
             pending_fn = getattr(self.repository, "pending_index_sync_count", None)
-            if pending_fn is not None and pending_fn() >= configured_index_sync_max_queue_depth():
+            if (
+                pending_fn is not None
+                and pending_fn() >= configured_index_sync_max_queue_depth()
+            ):
                 raise RuntimeError("index_queue_full")
 
         from memory_engine.formation.pii import (
@@ -254,10 +251,13 @@ class PersistentMemoryService:
         """Return bounded memories filtered by tenant_id, scope, and status via SQL when available."""
         scoped_fn = getattr(self.repository, "list_scoped_memories", None)
         if self._sqlite_mode and scoped_fn is not None:
-            return scoped_fn(tenant_id=tenant_id, scope=scope, status=status, limit=limit)
+            return scoped_fn(
+                tenant_id=tenant_id, scope=scope, status=status, limit=limit
+            )
         with self._lock:
             items = [
-                m for m in self.repository.list_memories()
+                m
+                for m in self.repository.list_memories()
                 if getattr(m, "tenant_id", "default") == tenant_id
                 and (scope is None or m.scope == scope)
                 and (status is None or m.status.value == status)
@@ -402,7 +402,7 @@ class PersistentMemoryService:
                 try:
                     self.index_synchronizer.sync_memory(updated)
                 except Exception:
-                     pass
+                    pass
             return updated
 
     def reinforce(
@@ -480,17 +480,23 @@ class PersistentMemoryService:
 
     @staticmethod
     def _retry(fn, attempts: int = 3) -> bool:
-        for _ in range(attempts):
+        import logging
+
+        for attempt in range(attempts):
             try:
                 fn()
                 return True
-            except Exception:
-                continue
+            except Exception as exc:
+                logging.getLogger(__name__).debug(
+                    "Retry %d/%d failed: %s", attempt + 1, attempts, type(exc).__name__
+                )
         return False
 
     def _get_tombstone_log(self):
         """Return TombstoneLog alongside the SQLite DB, if file-backed."""
-        db_path = getattr(self.repository, "database_path", None) or getattr(self.repository, "db_path", None)
+        db_path = getattr(self.repository, "database_path", None) or getattr(
+            self.repository, "db_path", None
+        )
         if not db_path or str(db_path) == ":memory:":
             return None
         from pathlib import Path
@@ -516,8 +522,12 @@ class PersistentMemoryService:
             raise RuntimeError("Hard erasure requires SQLiteMemoryRepository")
         from uuid import uuid4
 
-        tl = tombstone_log if tombstone_log is not None else (
-            None if actor_key_id == "replay-erasures" else self._get_tombstone_log()
+        tl = (
+            tombstone_log
+            if tombstone_log is not None
+            else (
+                None if actor_key_id == "replay-erasures" else self._get_tombstone_log()
+            )
         )
         if tl is not None:
             tl.append(
@@ -597,7 +607,11 @@ class PersistentMemoryService:
         ok = True
         if object_store is not None:
             for content_hash in pending_hashes:
-                if not self._retry(lambda h=content_hash: object_store.delete_object(h, tenant_id=tenant_id)):
+                if not self._retry(
+                    lambda h=content_hash: object_store.delete_object(
+                        h, tenant_id=tenant_id
+                    )
+                ):
                     ok = False
         if self.index_synchronizer is not None:
             vec = getattr(self.index_synchronizer, "vector_index", None)
@@ -606,7 +620,9 @@ class PersistentMemoryService:
                     ok = False
             graph = getattr(self.index_synchronizer, "graph_index", None)
             if graph is not None and hasattr(graph, "delete_memory"):
-                if not self._retry(lambda: graph.delete_memory(memory_id, tenant_id=tenant_id)):
+                if not self._retry(
+                    lambda: graph.delete_memory(memory_id, tenant_id=tenant_id)
+                ):
                     ok = False
         return ok
 
@@ -625,8 +641,12 @@ class PersistentMemoryService:
             raise RuntimeError("Hard erasure requires SQLiteMemoryRepository")
         from uuid import uuid4
 
-        tl = tombstone_log if tombstone_log is not None else (
-            None if actor_key_id == "replay-erasures" else self._get_tombstone_log()
+        tl = (
+            tombstone_log
+            if tombstone_log is not None
+            else (
+                None if actor_key_id == "replay-erasures" else self._get_tombstone_log()
+            )
         )
         if tl is not None:
             tl.append(
@@ -727,7 +747,9 @@ class PersistentMemoryService:
         completed = 0
         while True:
             job = retry_sqlite_locked(
-                lambda: self.repository.claim_unfinished_erasure(worker_owner, lease_seconds=lease_seconds)
+                lambda: self.repository.claim_unfinished_erasure(
+                    worker_owner, lease_seconds=lease_seconds
+                )
             )
             if job is None:
                 break
@@ -745,7 +767,10 @@ class PersistentMemoryService:
                     dream_queue=dream_queue,
                 )
             if ok:
-                retry_sqlite_locked(lambda: self.repository.mark_erasure_completed(job["tombstone_id"]))
+                tombstone_id = job["tombstone_id"]
+                retry_sqlite_locked(
+                    lambda tid=tombstone_id: self.repository.mark_erasure_completed(tid)
+                )
                 completed += 1
         if completed:
             retry_sqlite_locked(self.repository.checkpoint_wal_truncate)
@@ -776,9 +801,7 @@ class PersistentMemoryService:
                     expected_version=expected_version,
                 )
             else:
-                raise ValueError(
-                    f"Unsupported operation: {operation}"
-                )
+                raise ValueError(f"Unsupported operation: {operation}")
 
             event = temporary.list_events()[-1]
 
@@ -812,8 +835,7 @@ class PersistentMemoryService:
     ) -> None:
         if current.version != expected_version:
             raise MemoryVersionConflictError(
-                f"Expected version {expected_version}; "
-                f"found {current.version}"
+                f"Expected version {expected_version}; found {current.version}"
             )
 
     @staticmethod

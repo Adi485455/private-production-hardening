@@ -43,11 +43,19 @@ def test_openapi_sweep_tenant_b_cannot_access_tenant_a_resources(tmp_path, monke
 
     root = tmp_path / "sweep"
     repo = SQLiteMemoryRepository(root / "memories.sqlite3")
-    ev = EvidenceRegistry(root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo
+    )
     qdrant = QdrantClient(":memory:")
-    vec = VectorIndex(client=qdrant, embedding_service=FakeEmbedding(), collection_name=f"sw_{uuid4().hex}")
+    vec = VectorIndex(
+        client=qdrant,
+        embedding_service=FakeEmbedding(),
+        collection_name=f"sw_{uuid4().hex}",
+    )
     graph = EmbeddedGraphIndex()
-    sync = IndexSynchronizer(canonical_source=repo, graph_index=graph, vector_index=vec, job_repository=repo)
+    sync = IndexSynchronizer(
+        canonical_source=repo, graph_index=graph, vector_index=vec, job_repository=repo
+    )
     service = PersistentMemoryService(repo, index_synchronizer=sync)
     orch = MemoryOrchestrator(service, ev)
     dream = DreamOrchestrator(
@@ -72,30 +80,45 @@ def test_openapi_sweep_tenant_b_cannot_access_tenant_a_resources(tmp_path, monke
             # Create Tenant A memory + Dream job
             ma = client.post(
                 "/v1/memories",
-                json={"content": "Tenant A confidential secret", "source": "s", "scope": "user"},
+                json={
+                    "content": "Tenant A confidential secret",
+                    "source": "s",
+                    "scope": "user",
+                },
                 headers=hdr_a,
             )
             assert ma.status_code == 201
             mem_a = ma.json()["memory_id"]
 
-            da = client.post("/v1/dream", json={"auto_consolidate": False}, headers=hdr_a)
+            da = client.post(
+                "/v1/dream", json={"auto_consolidate": False}, headers=hdr_a
+            )
             assert da.status_code == 200
             job_a = da.json()["job_id"]
 
             schema = app.openapi()
             checked_resource_routes = 0
             for path_template, methods in schema["paths"].items():
-                if not path_template.startswith("/v1/") or path_template.startswith("/v1/admin") or path_template.startswith("/v1/indexes"):
+                if (
+                    not path_template.startswith("/v1/")
+                    or path_template.startswith("/v1/admin")
+                    or path_template.startswith("/v1/indexes")
+                ):
                     continue
                 if "{" not in path_template:
                     continue
 
-                concrete_path = path_template.replace("{memory_id}", mem_a).replace("{job_id}", job_a)
+                concrete_path = path_template.replace("{memory_id}", mem_a).replace(
+                    "{job_id}", job_a
+                )
                 for method in methods:
                     m_upper = method.upper()
                     kwargs = {"headers": hdr_b}
                     if m_upper == "PATCH":
-                        kwargs["json"] = {"expected_version": 1, "content": "Attempted overwrite"}
+                        kwargs["json"] = {
+                            "expected_version": 1,
+                            "content": "Attempted overwrite",
+                        }
                     res = client.request(m_upper, concrete_path, **kwargs)
                     assert res.status_code == 404, (
                         f"Expected 404 for {m_upper} {concrete_path} as Tenant B, got {res.status_code}: {res.text}"

@@ -17,7 +17,9 @@ from memory_engine.storage.sqlite_memory_repository import SQLiteMemoryRepositor
 from memory_engine.storage.tombstone_log import TombstoneLog
 
 
-def test_crash_between_tombstone_fsync_and_db_erase_is_recoverable(tmp_path: Path) -> None:
+def test_crash_between_tombstone_fsync_and_db_erase_is_recoverable(
+    tmp_path: Path,
+) -> None:
     db_path = tmp_path / "memories.sqlite3"
     repo = SQLiteMemoryRepository(db_path)
     obj = ObjectStore(tmp_path / "objects")
@@ -47,8 +49,12 @@ svc = PersistentMemoryService(repo)
 repo.erase_memory = lambda *a, **kw: os._exit(99)
 svc.erase_memory(MemoryId(value={str(mem.memory_id)!r}), tenant_id="t1")
 """
-    proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
-    assert proc.returncode == 99, f"Expected hard exit 99, got {proc.returncode}: {proc.stderr}"
+    proc = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True
+    )
+    assert proc.returncode == 99, (
+        f"Expected hard exit 99, got {proc.returncode}: {proc.stderr}"
+    )
 
     # Tombstone MUST already be fsynced on disk with a valid hash chain
     log_path = tmp_path / "tombstones.jsonl"
@@ -62,7 +68,9 @@ svc.erase_memory(MemoryId(value={str(mem.memory_id)!r}), tenant_id="t1")
     import pytest
 
     # Replaying that log onto SQLite removes the memory cleanly
-    replayed = replay_erasures_from_file(db_path=db_path, tombstones_file=log_path, objects_dir=tmp_path / "objects")
+    replayed = replay_erasures_from_file(
+        db_path=db_path, tombstones_file=log_path, objects_dir=tmp_path / "objects"
+    )
     assert replayed == 1
     with pytest.raises(KeyError):
         repo.get(mem.memory_id)
@@ -76,7 +84,9 @@ def test_full_restore_drill_runs_end_to_end(tmp_path: Path) -> None:
         text=True,
         timeout=120,
     )
-    assert proc.returncode == 0, f"restore_drill failed:\nSTDOUT: {proc.stdout}\nSTDERR: {proc.stderr}"
+    assert proc.returncode == 0, (
+        f"restore_drill failed:\nSTDOUT: {proc.stdout}\nSTDERR: {proc.stderr}"
+    )
     payload = json.loads(proc.stdout)
     assert payload["status"] == "ok"
     assert payload["seeded_memories"] >= 1000

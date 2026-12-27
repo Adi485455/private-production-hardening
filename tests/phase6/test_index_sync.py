@@ -27,7 +27,9 @@ class FakeGraphIndex:
             raise RuntimeError("graph unavailable")
         self.relationships = getattr(self, "relationships", {})
         self.relationships[kwargs["relationship_id"]] = (
-            first_memory_id, second_memory_id, kwargs
+            first_memory_id,
+            second_memory_id,
+            kwargs,
         )
 
 
@@ -91,7 +93,9 @@ def test_sync_memory_updates_both_indexes(setup_sync):
     repository, graph, vector, synchronizer = setup_sync
     memory = make_memory()
 
-    repository.create(memory, synchronizer.canonical_source.list_memories()[0] if False else None) if False else None
+    repository.create(
+        memory, synchronizer.canonical_source.list_memories()[0] if False else None
+    ) if False else None
 
     # The memory is persisted through the repository and indexed explicitly.
     # Create a domain event using the service's normal path in other tests.
@@ -211,6 +215,7 @@ def test_retry_processes_pending_outbox_job(setup_sync):
     assert retry.failed == 0
     assert repository.list_pending_index_sync_jobs() == ()
 
+
 def test_reconcile_rebuilds_canonical_dream_relationships(setup_sync):
     repository, graph, vector, synchronizer = setup_sync
     from memory_engine.kernel.events import MemoryDomainEvent, MemoryEventType
@@ -218,13 +223,16 @@ def test_reconcile_rebuilds_canonical_dream_relationships(setup_sync):
 
     memories = (make_memory(content="first"), make_memory(content="second"))
     for memory in memories:
-        repository.create(memory, MemoryDomainEvent(
-            event_id=EventId.new(),
-            memory_id=memory.memory_id,
-            event_type=MemoryEventType.MEMORY_CREATED,
-            occurred_at=datetime.now(UTC),
-            memory_version=memory.version,
-        ))
+        repository.create(
+            memory,
+            MemoryDomainEvent(
+                event_id=EventId.new(),
+                memory_id=memory.memory_id,
+                event_type=MemoryEventType.MEMORY_CREATED,
+                occurred_at=datetime.now(UTC),
+                memory_version=memory.version,
+            ),
+        )
     relation = repository.upsert_dream_relationship(
         str(memories[0].memory_id),
         str(memories[1].memory_id),

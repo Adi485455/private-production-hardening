@@ -58,7 +58,9 @@ def test_sigterm_allows_in_flight_request_to_finish_200(tmp_path: Path) -> None:
         result: dict[str, int] = {}
 
         def _hit_slow() -> None:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/__test_slow", timeout=5) as resp:
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/__test_slow", timeout=5
+            ) as resp:
                 result["status"] = resp.status
 
         t = threading.Thread(target=_hit_slow)
@@ -97,7 +99,9 @@ def test_supersede_respects_index_queue_depth(tmp_path: Path, monkeypatch) -> No
         supersedes=(m1.memory_id,),
     )
     with pytest.raises(RuntimeError, match="index_queue_full"):
-        svc.create_superseding(m2, m1.memory_id, expected_version=1, check_queue_depth=True)
+        svc.create_superseding(
+            m2, m1.memory_id, expected_version=1, check_queue_depth=True
+        )
 
 
 def test_erasure_reclaimed_after_lease_expiry_and_completed(tmp_path: Path) -> None:

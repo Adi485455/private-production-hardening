@@ -27,14 +27,18 @@ def test_rate_limiter_satisfies_protocol():
 
 def test_per_tenant_memory_and_daily_request_quotas(tmp_path, monkeypatch):
     get_rate_limiter().reset()
-    monkeypatch.setenv("MEMORY_API_KEYS", "t_one:key-1-strong-secret,t_two:key-2-strong-secret")
+    monkeypatch.setenv(
+        "MEMORY_API_KEYS", "t_one:key-1-strong-secret,t_two:key-2-strong-secret"
+    )
     monkeypatch.setenv("MEMORY_TENANT_MAX_MEMORIES", "1")
     monkeypatch.setenv("MEMORY_TENANT_MAX_REQUESTS_PER_DAY", "3")
 
     root = tmp_path / "quotas"
     repo = SQLiteMemoryRepository(root / "memories.sqlite3")
     service = PersistentMemoryService(repo)
-    ev = EvidenceRegistry(root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo
+    )
     app.dependency_overrides[get_memory_service] = lambda: service
     app.dependency_overrides[get_evidence_registry] = lambda: ev
 
@@ -43,14 +47,26 @@ def test_per_tenant_memory_and_daily_request_quotas(tmp_path, monkeypatch):
             h1 = {"X-API-Key": "key-1-strong-secret"}
             h2 = {"X-API-Key": "key-2-strong-secret"}
 
-            assert client.post("/v1/memories", json={"content": "M1", "source": "s"}, headers=h1).status_code == 201
+            assert (
+                client.post(
+                    "/v1/memories", json={"content": "M1", "source": "s"}, headers=h1
+                ).status_code
+                == 201
+            )
             # Second memory for t_one hits max_memories=1 -> 429
-            q_mem = client.post("/v1/memories", json={"content": "M2", "source": "s"}, headers=h1)
+            q_mem = client.post(
+                "/v1/memories", json={"content": "M2", "source": "s"}, headers=h1
+            )
             assert q_mem.status_code == 429
             assert int(q_mem.headers["Retry-After"]) >= 1
 
             # Tenant t_two still has its own quota
-            assert client.post("/v1/memories", json={"content": "T2 M1", "source": "s"}, headers=h2).status_code == 201
+            assert (
+                client.post(
+                    "/v1/memories", json={"content": "T2 M1", "source": "s"}, headers=h2
+                ).status_code
+                == 201
+            )
 
             # Third request for t_one (GET) succeeds, fourth hits daily quota=3 -> 429
             assert client.get("/v1/memories", headers=h1).status_code == 200
@@ -67,7 +83,9 @@ def test_log_redaction_scrubs_secrets(monkeypatch, caplog):
     lgr = logging.getLogger("test.redact")
     lgr.addFilter(RedactingFilter())
     with caplog.at_level(logging.INFO, logger="test.redact"):
-        lgr.info("Token cme_abc123_xyz and Bearer myjwt.tok.sig and key super-secret-gemini-value")
+        lgr.info(
+            "Token cme_abc123_xyz and Bearer myjwt.tok.sig and key super-secret-gemini-value"
+        )
     assert "cme_abc123_xyz" not in caplog.text
     assert "myjwt.tok.sig" not in caplog.text
     assert "super-secret-gemini-value" not in caplog.text
@@ -98,12 +116,19 @@ def test_concurrent_writers_never_exceed_atomic_memory_quota(tmp_path, monkeypat
     root = tmp_path / "atomic_quota"
     repo = SQLiteMemoryRepository(root / "memories.sqlite3")
     service = PersistentMemoryService(repo)
-    ev = EvidenceRegistry(root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo
+    )
 
     def write_one(i: int) -> str:
         orch = MemoryOrchestrator(service, ev)
         try:
-            res = orch.process(f"Alpha{i} Bravo{i} Charlie{i}", source="t", scope="user", tenant_id="quota_t")
+            res = orch.process(
+                f"Alpha{i} Bravo{i} Charlie{i}",
+                source="t",
+                scope="user",
+                tenant_id="quota_t",
+            )
             return res.action
         except TenantQuotaExceededError:
             return "quota_exceeded"

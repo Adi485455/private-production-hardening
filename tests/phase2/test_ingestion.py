@@ -6,9 +6,7 @@ from memory_engine.formation.ingestion import ExperienceIngestor
 
 
 def test_ingestion_normalizes_whitespace():
-    event = ExperienceIngestor().ingest(
-        "  I am   learning   machine learning.  "
-    )
+    event = ExperienceIngestor().ingest("  I am   learning   machine learning.  ")
 
     assert event.content == "I am learning machine learning."
 

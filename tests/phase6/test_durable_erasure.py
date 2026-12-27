@@ -30,12 +30,16 @@ class _FailingOnceVectorIndex(VectorIndex):
         super().delete(memory_id)
 
 
-def test_durable_erasure_resumes_after_crash_and_reconcile_prunes_orphans(tmp_path: Path) -> None:
+def test_durable_erasure_resumes_after_crash_and_reconcile_prunes_orphans(
+    tmp_path: Path,
+) -> None:
     db_path = tmp_path / "memories.sqlite3"
     repo = SQLiteMemoryRepository(db_path)
     obj = ObjectStore(tmp_path / "objects")
     ev_reg = EvidenceRegistry(tmp_path / "evidence", obj, sqlite_repository=repo)
-    vec = _FailingOnceVectorIndex(client=QdrantClient(":memory:"), collection_name="test_durable")
+    vec = _FailingOnceVectorIndex(
+        client=QdrantClient(":memory:"), collection_name="test_durable"
+    )
     graph = EmbeddedGraphIndex()
     sync = IndexSynchronizer(repo, graph, vec, job_repository=repo)
     svc = PersistentMemoryService(repo, index_synchronizer=sync)

@@ -16,11 +16,19 @@ class _CountingFakeModel:
         self.calls = 0
         self.encoded_items = 0
 
-    def encode(self, text_or_list, normalize_embeddings=True, convert_to_numpy=True, batch_size=None):
+    def encode(
+        self,
+        text_or_list,
+        normalize_embeddings=True,
+        convert_to_numpy=True,
+        batch_size=None,
+    ):
         self.calls += 1
         if isinstance(text_or_list, list):
             self.encoded_items += len(text_or_list)
-            return np.full((len(text_or_list), DEFAULT_EMBEDDING_DIMENSION), 0.1, dtype=np.float32)
+            return np.full(
+                (len(text_or_list), DEFAULT_EMBEDDING_DIMENSION), 0.1, dtype=np.float32
+            )
         self.encoded_items += 1
         return np.full((DEFAULT_EMBEDDING_DIMENSION,), 0.1, dtype=np.float32)
 
@@ -92,7 +100,9 @@ def test_erasure_evicts_cached_vector_and_tenant_erasure_clears_cache(tmp_path) 
     emb.clear_cache()
     try:
         repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
-        ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+        ev_reg = EvidenceRegistry(
+            tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo
+        )
         svc = PersistentMemoryService(repo)
 
         ev1 = ev_reg.prepare(b"ERASE_ME_VECTOR", source="test", tenant_id="t1")

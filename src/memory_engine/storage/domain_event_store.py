@@ -32,18 +32,12 @@ class DomainEventStore:
 
     def _read(self) -> list[dict[str, Any]]:
         try:
-            data = json.loads(
-                self._path.read_text(encoding="utf-8")
-            )
+            data = json.loads(self._path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            raise RuntimeError(
-                "Domain event store could not be read"
-            ) from exc
+            raise RuntimeError("Domain event store could not be read") from exc
 
         if not isinstance(data, list):
-            raise RuntimeError(
-                "Domain event store must contain a JSON array"
-            )
+            raise RuntimeError("Domain event store must contain a JSON array")
 
         return data
 
@@ -90,16 +84,12 @@ class DomainEventStore:
                 event_type=MemoryEventType(data["event_type"]),
                 memory_id=MemoryId(value=data["memory_id"]),
                 memory_version=int(data["memory_version"]),
-                occurred_at=datetime.fromisoformat(
-                    data["occurred_at"]
-                ),
+                occurred_at=datetime.fromisoformat(data["occurred_at"]),
                 operation_id=data.get("operation_id"),
                 metadata=data.get("metadata", {}),
             )
         except (KeyError, TypeError, ValueError) as exc:
-            raise RuntimeError(
-                "Invalid domain event record"
-            ) from exc
+            raise RuntimeError("Invalid domain event record") from exc
 
     def append(self, event: MemoryDomainEvent) -> None:
         """Persist an event, rejecting duplicate event IDs."""
@@ -107,13 +97,8 @@ class DomainEventStore:
             records = self._read()
             event_id = str(event.event_id)
 
-            if any(
-                record.get("event_id") == event_id
-                for record in records
-            ):
-                raise ValueError(
-                    f"Event already exists: {event_id}"
-                )
+            if any(record.get("event_id") == event_id for record in records):
+                raise ValueError(f"Event already exists: {event_id}")
 
             records.append(self._serialize(event))
             self._write(records)
@@ -125,18 +110,13 @@ class DomainEventStore:
         """Persist multiple events in one file replacement."""
         with self._lock:
             records = self._read()
-            known_ids = {
-                record.get("event_id")
-                for record in records
-            }
+            known_ids = {record.get("event_id") for record in records}
 
             for event in events:
                 event_id = str(event.event_id)
 
                 if event_id in known_ids:
-                    raise ValueError(
-                        f"Event already exists: {event_id}"
-                    )
+                    raise ValueError(f"Event already exists: {event_id}")
 
                 records.append(self._serialize(event))
                 known_ids.add(event_id)
@@ -146,10 +126,7 @@ class DomainEventStore:
     def list_events(self) -> tuple[MemoryDomainEvent, ...]:
         """Return stored events in append order."""
         with self._lock:
-            return tuple(
-                self._deserialize(record)
-                for record in self._read()
-            )
+            return tuple(self._deserialize(record) for record in self._read())
 
     def list_events_for_memory(
         self,
@@ -157,7 +134,5 @@ class DomainEventStore:
     ) -> tuple[MemoryDomainEvent, ...]:
         """Return events associated with one memory."""
         return tuple(
-            event
-            for event in self.list_events()
-            if event.memory_id == memory_id
+            event for event in self.list_events() if event.memory_id == memory_id
         )

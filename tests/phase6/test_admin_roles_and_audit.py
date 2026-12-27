@@ -14,7 +14,9 @@ from memory_engine.storage import (
 )
 
 
-def test_tenant_admin_isolated_from_other_tenants_and_actions_audited(tmp_path, monkeypatch):
+def test_tenant_admin_isolated_from_other_tenants_and_actions_audited(
+    tmp_path, monkeypatch
+):
     get_rate_limiter().reset()
     get_failed_auth_limiter().reset()
     monkeypatch.delenv("MEMORY_API_KEYS", raising=False)
@@ -23,12 +25,20 @@ def test_tenant_admin_isolated_from_other_tenants_and_actions_audited(tmp_path, 
     db_path = root / "memories.sqlite3"
     repo = SQLiteMemoryRepository(db_path)
     service = PersistentMemoryService(repo)
-    ev = EvidenceRegistry(root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo
+    )
 
     store = ApiKeyStore(db_path)
-    _, plat_raw = store.create_key(tenant_id="platform", name="plat", scopes=("read", "write", "platform_admin"))
-    _, ta_raw = store.create_key(tenant_id="tenant_a", name="ta-admin", scopes=("read", "write", "tenant_admin"))
-    tb_id, _ = store.create_key(tenant_id="tenant_b", name="tb-user", scopes=("read", "write"))
+    _, plat_raw = store.create_key(
+        tenant_id="platform", name="plat", scopes=("read", "write", "platform_admin")
+    )
+    _, ta_raw = store.create_key(
+        tenant_id="tenant_a", name="ta-admin", scopes=("read", "write", "tenant_admin")
+    )
+    tb_id, _ = store.create_key(
+        tenant_id="tenant_b", name="tb-user", scopes=("read", "write")
+    )
 
     app.dependency_overrides[get_memory_service] = lambda: service
     app.dependency_overrides[get_evidence_registry] = lambda: ev
@@ -49,21 +59,42 @@ def test_tenant_admin_isolated_from_other_tenants_and_actions_audited(tmp_path, 
             assert client.get("/v1/admin/keys", headers=h_ta).status_code == 200
 
             # tenant_admin CANNOT create, list, rotate, or revoke another tenant's keys
-            assert client.post(
-                "/v1/admin/keys",
-                json={"tenant_id": "tenant_b", "name": "evil", "scopes": ["read"]},
-                headers=h_ta,
-            ).status_code == 403
-            assert client.get("/v1/admin/keys", params={"tenant_id": "tenant_b"}, headers=h_ta).status_code == 403
-            assert client.post(f"/v1/admin/keys/{tb_id}/revoke", headers=h_ta).status_code == 403
-            assert client.post(f"/v1/admin/keys/{tb_id}/rotate", headers=h_ta).status_code == 403
+            assert (
+                client.post(
+                    "/v1/admin/keys",
+                    json={"tenant_id": "tenant_b", "name": "evil", "scopes": ["read"]},
+                    headers=h_ta,
+                ).status_code
+                == 403
+            )
+            assert (
+                client.get(
+                    "/v1/admin/keys", params={"tenant_id": "tenant_b"}, headers=h_ta
+                ).status_code
+                == 403
+            )
+            assert (
+                client.post(f"/v1/admin/keys/{tb_id}/revoke", headers=h_ta).status_code
+                == 403
+            )
+            assert (
+                client.post(f"/v1/admin/keys/{tb_id}/rotate", headers=h_ta).status_code
+                == 403
+            )
 
             # tenant_admin CANNOT escalate to platform_admin or read platform audit log
-            assert client.post(
-                "/v1/admin/keys",
-                json={"tenant_id": "tenant_a", "name": "esc", "scopes": ["platform_admin"]},
-                headers=h_ta,
-            ).status_code == 403
+            assert (
+                client.post(
+                    "/v1/admin/keys",
+                    json={
+                        "tenant_id": "tenant_a",
+                        "name": "esc",
+                        "scopes": ["platform_admin"],
+                    },
+                    headers=h_ta,
+                ).status_code
+                == 403
+            )
             assert client.get("/v1/admin/audit", headers=h_ta).status_code == 403
 
             # platform_admin CAN inspect audit logs (contains actions, zero secrets)

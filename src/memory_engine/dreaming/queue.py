@@ -92,15 +92,9 @@ class DreamQueue:
                 "trigger_event_ids": list(job.trigger_event_ids),
                 "status": job.status.value,
                 "created_at": job.created_at.isoformat(),
-                "started_at": (
-                    job.started_at.isoformat()
-                    if job.started_at
-                    else None
-                ),
+                "started_at": (job.started_at.isoformat() if job.started_at else None),
                 "completed_at": (
-                    job.completed_at.isoformat()
-                    if job.completed_at
-                    else None
+                    job.completed_at.isoformat() if job.completed_at else None
                 ),
                 "attempt": job.attempt,
                 "error": job.error,
@@ -157,9 +151,7 @@ class DreamQueue:
 
                     if existing is not None:
                         connection.commit()
-                        return self._deserialize(
-                            existing["record_json"]
-                        )
+                        return self._deserialize(existing["record_json"])
 
                 connection.execute(
                     """
@@ -233,10 +225,7 @@ class DreamQueue:
                     (status.value,),
                 ).fetchall()
 
-        return tuple(
-            self._deserialize(row["record_json"])
-            for row in rows
-        )
+        return tuple(self._deserialize(row["record_json"]) for row in rows)
 
     def claim_next(self, engine) -> DreamJob | None:
         """Atomically claim the oldest pending job."""
@@ -308,9 +297,7 @@ class DreamQueue:
                 )
 
                 if cursor.rowcount != 1:
-                    raise KeyError(
-                        f"Dream job not found: {job.job_id}"
-                    )
+                    raise KeyError(f"Dream job not found: {job.job_id}")
 
                 connection.commit()
 
@@ -473,19 +460,29 @@ class DreamQueue:
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
-                rows = connection.execute("SELECT job_id, record_json FROM dream_jobs").fetchall()
+                rows = connection.execute(
+                    "SELECT job_id, record_json FROM dream_jobs"
+                ).fetchall()
                 target_ids = [
                     row["job_id"]
                     for row in rows
-                    if json.loads(row["record_json"]).get("tenant_id", "default") == tenant_id
+                    if json.loads(row["record_json"]).get("tenant_id", "default")
+                    == tenant_id
                 ]
-                has_results = connection.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='dream_results'"
-                ).fetchone() is not None
+                has_results = (
+                    connection.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='dream_results'"
+                    ).fetchone()
+                    is not None
+                )
                 for job_id in target_ids:
                     if has_results:
-                        connection.execute("DELETE FROM dream_results WHERE job_id = ?", (job_id,))
-                    connection.execute("DELETE FROM dream_jobs WHERE job_id = ?", (job_id,))
+                        connection.execute(
+                            "DELETE FROM dream_results WHERE job_id = ?", (job_id,)
+                        )
+                    connection.execute(
+                        "DELETE FROM dream_jobs WHERE job_id = ?", (job_id,)
+                    )
                 connection.commit()
                 return len(target_ids)
             except Exception:

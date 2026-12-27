@@ -21,11 +21,15 @@ DEFAULT_EMBEDDING_CACHE_SIZE = 4096
 
 
 def configured_embedding_cache_size() -> int:
-    raw = os.getenv("MEMORY_EMBEDDING_CACHE_SIZE", str(DEFAULT_EMBEDDING_CACHE_SIZE)).strip()
+    raw = os.getenv(
+        "MEMORY_EMBEDDING_CACHE_SIZE", str(DEFAULT_EMBEDDING_CACHE_SIZE)
+    ).strip()
     try:
         value = int(raw)
     except ValueError as exc:
-        raise ValueError(f"MEMORY_EMBEDDING_CACHE_SIZE must be an integer >= 0, got {raw!r}") from exc
+        raise ValueError(
+            f"MEMORY_EMBEDDING_CACHE_SIZE must be an integer >= 0, got {raw!r}"
+        ) from exc
     if value < 0:
         raise ValueError(f"MEMORY_EMBEDDING_CACHE_SIZE must be >= 0, got {value}")
     return value
@@ -45,7 +49,9 @@ class EmbeddingService:
         self._model: SentenceTransformer | None = None
         self._lock = RLock()
         self._cache_size = (
-            configured_embedding_cache_size() if cache_size is None else max(0, int(cache_size))
+            configured_embedding_cache_size()
+            if cache_size is None
+            else max(0, int(cache_size))
         )
         self._cache: OrderedDict[str, list[float]] = OrderedDict()
         self._cache_hits = 0
@@ -55,7 +61,9 @@ class EmbeddingService:
     def last_timings_ms(self) -> dict[str, float]:
         """Return this thread's most recent embed() lock-wait and encode durations (ms)."""
         return {
-            "embed_lock_wait_ms": round(float(getattr(self._local, "lock_wait_ms", 0.0)), 3),
+            "embed_lock_wait_ms": round(
+                float(getattr(self._local, "lock_wait_ms", 0.0)), 3
+            ),
             "embed_encode_ms": round(float(getattr(self._local, "encode_ms", 0.0)), 3),
         }
 
@@ -163,11 +171,15 @@ class EmbeddingService:
         self._cache_put(key, vec_list)
         return vec_list
 
-    def embed_batch(self, texts: list[str], *, batch_size: int | None = None) -> list[list[float]]:
+    def embed_batch(
+        self, texts: list[str], *, batch_size: int | None = None
+    ) -> list[list[float]]:
         """Embed multiple texts in bounded chunks, serving cached content-hash hits directly."""
         from memory_engine.resilience import configured_embedding_batch_size
 
-        size = batch_size if batch_size is not None else configured_embedding_batch_size()
+        size = (
+            batch_size if batch_size is not None else configured_embedding_batch_size()
+        )
         if size < 1:
             raise ValueError("batch_size must be >= 1")
         if not texts:
@@ -207,7 +219,10 @@ class EmbeddingService:
                     if arr.ndim == 1:
                         arr = arr.reshape(1, -1)
                     for offset, row in enumerate(arr):
-                        if row.size != DEFAULT_EMBEDDING_DIMENSION or not np.isfinite(row).all():
+                        if (
+                            row.size != DEFAULT_EMBEDDING_DIMENSION
+                            or not np.isfinite(row).all()
+                        ):
                             raise ValueError("Invalid batch embedding output")
                         vec_list = row.tolist()
                         orig_idx = missing_indices[start + offset]

@@ -18,13 +18,25 @@ class _StaticVec:
     def __init__(self, mem_id: str) -> None:
         self._mid = mem_id
 
-    def search(self, query: str, *, scope: str, limit: int, score_threshold=None, tenant_id: str = "default"):
+    def search(
+        self,
+        query: str,
+        *,
+        scope: str,
+        limit: int,
+        score_threshold=None,
+        tenant_id: str = "default",
+    ):
         return [{"memory_id": self._mid, "score": 0.95}]
 
 
-def test_sum_active_content_length_matches_python_and_isolates_tenants(tmp_path: Path) -> None:
+def test_sum_active_content_length_matches_python_and_isolates_tenants(
+    tmp_path: Path,
+) -> None:
     repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
-    ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+    ev_reg = EvidenceRegistry(
+        tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
 
     def _add(tenant: str, scope: str, content: str) -> Memory:
@@ -41,12 +53,14 @@ def test_sum_active_content_length_matches_python_and_isolates_tenants(tmp_path:
             evidence=ev,
         )
 
-    _add("tA", "user", "hello world")           # 11 chars (active)
-    _add("tA", "user", "café ☕")               # 6 chars unicode (active)
-    m_sup = _add("tA", "user", "superseded!")   # excluded after supersede
-    m_arc = _add("tA", "user", "archived!!")    # excluded after archive
-    _add("tA", "project", "other scope text")   # excluded (different scope)
-    _add("tB", "user", "other tenant secret text should never count")  # excluded (different tenant)
+    _add("tA", "user", "hello world")  # 11 chars (active)
+    _add("tA", "user", "café ☕")  # 6 chars unicode (active)
+    m_sup = _add("tA", "user", "superseded!")  # excluded after supersede
+    m_arc = _add("tA", "user", "archived!!")  # excluded after archive
+    _add("tA", "project", "other scope text")  # excluded (different scope)
+    _add(
+        "tB", "user", "other tenant secret text should never count"
+    )  # excluded (different tenant)
 
     svc.supersede(m_sup.memory_id, expected_version=1)
     svc.archive(m_arc.memory_id, expected_version=1)
@@ -57,20 +71,28 @@ def test_sum_active_content_length_matches_python_and_isolates_tenants(tmp_path:
         if m.scope == "user" and m.status == MemoryStatus.ACTIVE
     )
     assert expected_tA_user == len("hello world") + len("café ☕")
-    assert repo.sum_active_content_length(tenant_id="tA", scope="user") == expected_tA_user
-    assert svc.sum_active_content_length(tenant_id="tA", scope="user") == expected_tA_user
+    assert (
+        repo.sum_active_content_length(tenant_id="tA", scope="user") == expected_tA_user
+    )
+    assert (
+        svc.sum_active_content_length(tenant_id="tA", scope="user") == expected_tA_user
+    )
     assert svc.sum_active_content_length(tenant_id="tB", scope="user") == len(
         "other tenant secret text should never count"
     )
     assert svc.sum_active_content_length(tenant_id="tA", scope="missing") == 0
 
 
-def test_retrieve_does_not_call_list_memories_on_hybrid_path(tmp_path: Path, monkeypatch) -> None:
+def test_retrieve_does_not_call_list_memories_on_hybrid_path(
+    tmp_path: Path, monkeypatch
+) -> None:
     from memory_engine.retrieval.engine import reset_retrieval_breakers
 
     reset_retrieval_breakers()
     repo = SQLiteMemoryRepository(tmp_path / "m.sqlite3")
-    ev_reg = EvidenceRegistry(tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo)
+    ev_reg = EvidenceRegistry(
+        tmp_path / "ev", ObjectStore(tmp_path / "obj"), sqlite_repository=repo
+    )
     svc = PersistentMemoryService(repo)
     ev = ev_reg.prepare(b"hybrid item text", source="test", tenant_id="t1")
     mem = svc.create(
@@ -88,7 +110,9 @@ def test_retrieve_does_not_call_list_memories_on_hybrid_path(tmp_path: Path, mon
     graph.upsert_memory(mem)
 
     def _boom(*args, **kwargs):
-        raise AssertionError("retrieve() must NOT call list_memories() on the hybrid path!")
+        raise AssertionError(
+            "retrieve() must NOT call list_memories() on the hybrid path!"
+        )
 
     monkeypatch.setattr(svc, "list_memories", _boom)
     monkeypatch.setattr(repo, "list_memories", _boom)

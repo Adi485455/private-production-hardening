@@ -16,7 +16,9 @@ from memory_engine.storage import (
 )
 
 
-def test_1000_invalid_keys_no_cpu_amplification_and_pre_hash_rate_limit(tmp_path, monkeypatch):
+def test_1000_invalid_keys_no_cpu_amplification_and_pre_hash_rate_limit(
+    tmp_path, monkeypatch
+):
     get_rate_limiter().reset()
     get_failed_auth_limiter().reset()
     monkeypatch.delenv("MEMORY_API_KEYS", raising=False)
@@ -26,7 +28,9 @@ def test_1000_invalid_keys_no_cpu_amplification_and_pre_hash_rate_limit(tmp_path
     db_path = root / "memories.sqlite3"
     repo = SQLiteMemoryRepository(db_path)
     service = PersistentMemoryService(repo)
-    ev = EvidenceRegistry(root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo)
+    ev = EvidenceRegistry(
+        root / "evidence", ObjectStore(root / "objects"), sqlite_repository=repo
+    )
     store = ApiKeyStore(db_path)
     kid, valid_raw = store.create_key(tenant_id="t1", name="k1")
 
@@ -44,7 +48,12 @@ def test_1000_invalid_keys_no_cpu_amplification_and_pre_hash_rate_limit(tmp_path
     try:
         with TestClient(app) as client:
             for _ in range(3):
-                assert client.get("/v1/memories", headers={"X-API-Key": f"cme_{kid}_wrong"}).status_code == 401
+                assert (
+                    client.get(
+                        "/v1/memories", headers={"X-API-Key": f"cme_{kid}_wrong"}
+                    ).status_code
+                    == 401
+                )
             blocked = client.get("/v1/memories", headers={"X-API-Key": valid_raw})
             assert blocked.status_code == 429
             assert int(blocked.headers["Retry-After"]) >= 1

@@ -39,7 +39,10 @@ def test_dream_run_writes_shared_entity_relationship(tmp_path):
     try:
         with TestClient(app) as client:
             entity_id = "6e807246-57d7-48f0-8709-6818f65ace20"
-            for content in ("Project Orion uses Python.", "Project Orion deploys weekly."):
+            for content in (
+                "Project Orion uses Python.",
+                "Project Orion deploys weekly.",
+            ):
                 response = client.post(
                     "/v1/memories",
                     json={
@@ -57,7 +60,10 @@ def test_dream_run_writes_shared_entity_relationship(tmp_path):
             canonical_relations = service.repository.list_dream_relationships()
             assert len(canonical_relations) == 1
             assert canonical_relations[0]["evidence_ids"]
-            assert canonical_relations[0]["relationship_id"] == graph_index.relationship[1]["relationship_id"]
+            assert (
+                canonical_relations[0]["relationship_id"]
+                == graph_index.relationship[1]["relationship_id"]
+            )
 
             response = client.post("/v1/dreams/run")
     finally:
