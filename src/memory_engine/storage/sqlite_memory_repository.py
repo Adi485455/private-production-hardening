@@ -856,7 +856,7 @@ class SQLiteMemoryRepository:
         relation_type: str,
         confidence: float,
         reason: str = "",
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Persist a provenance-linked Dream relationship canonically."""
         from uuid import NAMESPACE_URL, uuid5
 
@@ -943,7 +943,7 @@ class SQLiteMemoryRepository:
             "evidence_ids": evidence_ids,
         }
 
-    def list_dream_relationships(self) -> tuple[dict, ...]:
+    def list_dream_relationships(self) -> tuple[dict[str, Any], ...]:
         """Return canonical Dream relationships for graph reconstruction."""
         with self._lock, self._connect() as connection:
             rows = connection.execute(
@@ -963,7 +963,7 @@ class SQLiteMemoryRepository:
             for row in rows
         )
 
-    def list_pending_index_sync_jobs(self) -> tuple[dict, ...]:
+    def list_pending_index_sync_jobs(self) -> tuple[dict[str, Any], ...]:
         """Return every outstanding pending index synchronization job."""
         with self._lock, self._connect() as connection:
             rows = connection.execute(
@@ -977,7 +977,7 @@ class SQLiteMemoryRepository:
             ).fetchall()
         return tuple(dict(row) for row in rows)
 
-    def list_dead_letter_index_sync_jobs(self) -> tuple[dict, ...]:
+    def list_dead_letter_index_sync_jobs(self) -> tuple[dict[str, Any], ...]:
         """Return index synchronization jobs that exhausted max attempts."""
         with self._lock, self._connect() as connection:
             rows = connection.execute(
@@ -1007,7 +1007,7 @@ class SQLiteMemoryRepository:
             ).fetchone()
         return int(row[0]) if row else 0
 
-    def list_retryable_index_sync_jobs(self) -> tuple[dict, ...]:
+    def list_retryable_index_sync_jobs(self) -> tuple[dict[str, Any], ...]:
         """Return outstanding jobs whose bounded retry delay has elapsed."""
         now = datetime.now().astimezone()
         retryable = []
@@ -1732,7 +1732,7 @@ class SQLiteMemoryRepository:
         *,
         lease_seconds: float = 60.0,
         limit: int = 50,
-    ) -> tuple[dict, ...]:
+    ) -> tuple[dict[str, Any], ...]:
         """Atomically lease pending index_sync_jobs so two workers never claim the same row."""
         from datetime import timedelta
 
@@ -1752,7 +1752,7 @@ class SQLiteMemoryRepository:
                 """,
                 (now_iso, limit),
             ).fetchall()
-            claimed: list[dict] = []
+            claimed: list[dict[str, Any]] = []
             for r in rows:
                 connection.execute(
                     "UPDATE index_sync_jobs SET lease_owner = ?, lease_expires_at = ? WHERE memory_id = ?",

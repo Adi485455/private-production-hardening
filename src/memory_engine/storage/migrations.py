@@ -9,6 +9,7 @@ import os
 import re
 import sqlite3
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 logger = logging.getLogger(__name__)
@@ -244,7 +245,7 @@ def _apply_v2(connection: sqlite3.Connection) -> None:
         connection.execute("ALTER TABLE memories ADD COLUMN normalized_hash TEXT")
 
     rows = connection.execute("SELECT memory_id, record_json FROM memories").fetchall()
-    active_groups: dict[tuple[str, str], list[tuple[str, str, dict]]] = {}
+    active_groups: dict[tuple[str, str], list[tuple[str, str, dict[str, Any]]]] = {}
     for row in rows:
         mid = row[0]
         data = json.loads(row[1])

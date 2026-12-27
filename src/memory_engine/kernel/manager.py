@@ -5,7 +5,7 @@ from threading import RLock
 from typing import Any
 
 from .events import MemoryDomainEvent, MemoryEventType
-from .ids import EventId, MemoryId
+from .ids import EventId, EvidenceId, MemoryId
 from .lifecycle import transition
 from .models import Memory, MemoryStatus, utc_now
 from .versioning import next_version, validate_expected_version
@@ -57,7 +57,7 @@ class MemoryManager:
         *,
         expected_version: int,
         content: str | None = None,
-        evidence_ids: tuple | None = None,
+        evidence_ids: tuple[EvidenceId, ...] | None = None,
         importance: float | None = None,
         confidence: float | None = None,
         metadata: dict[str, Any] | None = None,

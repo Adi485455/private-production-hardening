@@ -156,7 +156,9 @@ class EvidenceRegistry:
             get_ev = getattr(self.sqlite_repository, "get_evidence", None)
             if get_ev is not None:
                 try:
-                    return get_ev(evidence_id)
+                    ev = get_ev(evidence_id)
+                    if isinstance(ev, Evidence):
+                        return ev
                 except KeyError:
                     pass
 

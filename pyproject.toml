@@ -44,3 +44,10 @@ filterwarnings = [
     "ignore:Payload indexes have no effect in the local Qdrant:UserWarning:memory_engine.storage.vector_index",
     "ignore:Exception ignored while finalizing database connection:pytest.PytestUnraisableExceptionWarning",
 ]
+
+[[tool.mypy.overrides]]
+module = ["falkordb", "falkordb.*"]
+ignore_missing_imports = true
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]

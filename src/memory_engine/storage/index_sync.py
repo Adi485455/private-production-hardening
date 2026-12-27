@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 from memory_engine.kernel.ids import MemoryId
 from memory_engine.kernel.models import Memory, MemoryStatus
@@ -27,7 +27,7 @@ class MemoryGraphIndex(Protocol):
         *,
         scope: str,
         limit: int,
-    ) -> list[dict]: ...
+    ) -> list[dict[str, Any]]: ...
 
     def upsert_memory_relationship(
         self,
@@ -53,7 +53,7 @@ class CanonicalMemorySource(Protocol):
 class IndexSyncJobRepository(Protocol):
     """Persistence interface for synchronization jobs."""
 
-    def list_pending_index_sync_jobs(self) -> tuple[dict, ...]: ...
+    def list_pending_index_sync_jobs(self) -> tuple[dict[str, Any], ...]: ...
 
     def mark_index_sync_failure(
         self,

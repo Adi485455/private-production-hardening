@@ -21,7 +21,7 @@ class GraphIndex:
 
     def __init__(
         self,
-        graph=None,
+        graph: Any = None,
         *,
         host: str | None = None,
         port: int | None = None,

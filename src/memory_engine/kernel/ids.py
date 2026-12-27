@@ -1,6 +1,7 @@
 """Stable, strongly typed identifiers for the Memory Kernel."""
 
 from dataclasses import dataclass
+from typing import Self
 from uuid import UUID, uuid4
 
 
@@ -17,7 +18,7 @@ class StableId:
             raise ValueError("ID must contain a valid UUID") from exc
 
     @classmethod
-    def new(cls) -> "StableId":
+    def new(cls) -> Self:
         return cls(value=str(uuid4()))
 
     def __str__(self) -> str:

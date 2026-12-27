@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from threading import RLock
+from typing import Any
 
 from memory_engine.kernel.events import (
     MemoryDomainEvent,
     MemoryEventType,
 )
-from memory_engine.kernel.ids import EventId, MemoryId
+from memory_engine.kernel.ids import EventId, EvidenceId, MemoryId
 from memory_engine.kernel.manager import MemoryManager
 from memory_engine.kernel.models import Evidence, Memory, MemoryStatus
 from memory_engine.storage.canonical_repository import (
@@ -40,7 +42,7 @@ class PersistentMemoryService:
 
         self._sqlite_mode = isinstance(repository, SQLiteMemoryRepository)
 
-        if self._sqlite_mode:
+        if isinstance(repository, SQLiteMemoryRepository):
             self.event_store = None
         else:
             self.event_store = event_store or DomainEventStore(repository.root)
@@ -72,13 +74,28 @@ class PersistentMemoryService:
             else:
                 self._scope_len_cache.pop((tenant_id, scope), None)
 
+    def _sqlite_repo(self) -> SQLiteMemoryRepository:
+        if not isinstance(self.repository, SQLiteMemoryRepository):
+            raise RuntimeError("Operation requires SQLiteMemoryRepository")
+        return self.repository
+
+    def _file_repo(self) -> CanonicalMemoryRepository:
+        if not isinstance(self.repository, CanonicalMemoryRepository):
+            raise RuntimeError("Operation requires CanonicalMemoryRepository")
+        return self.repository
+
+    def _req_event_store(self) -> DomainEventStore:
+        if self.event_store is None:
+            raise RuntimeError("Operation requires DomainEventStore")
+        return self.event_store
+
     def list_events(self) -> tuple[MemoryDomainEvent, ...]:
         """Return durable domain events."""
         with self._lock:
             if self._sqlite_mode:
-                return self.repository.list_events()
+                return self._sqlite_repo().list_events()
 
-            return self.event_store.list_events()
+            return self._req_event_store().list_events()
 
     def list_events_for_memory(
         self,
@@ -87,9 +104,9 @@ class PersistentMemoryService:
         """Return durable events for a specific memory."""
         with self._lock:
             if self._sqlite_mode:
-                return self.repository.list_events_for_memory(memory_id)
+                return self._sqlite_repo().list_events_for_memory(memory_id)
 
-            return self.event_store.list_events_for_memory(memory_id)
+            return self._req_event_store().list_events_for_memory(memory_id)
 
     def create(self, memory: Memory, *, evidence: Evidence | None = None) -> Memory:
         """Persist a new memory and its creation event (and optional evidence atomically)."""
@@ -108,10 +125,10 @@ class PersistentMemoryService:
             )
 
             if self._sqlite_mode:
-                self.repository.create(memory, event, evidence=evidence)
+                self._sqlite_repo().create(memory, event, evidence=evidence)
             else:
-                self.repository.create(memory)
-                self.event_store.append(event)
+                self._file_repo().create(memory)
+                self._req_event_store().append(event)
                 self.manager._memories[memory.memory_id] = memory
             self._scope_len_cache.pop((memory.tenant_id, memory.scope), None)
 
@@ -200,8 +217,8 @@ class PersistentMemoryService:
         """
         if self._sqlite_mode:
             if tenant_id is not None:
-                return self.repository.get(memory_id, tenant_id=tenant_id)
-            return self.repository.get(memory_id)
+                return self._sqlite_repo().get(memory_id, tenant_id=tenant_id)
+            return self._sqlite_repo().get(memory_id)
         with self._lock:
             mem = self.repository.get(memory_id)
             if tenant_id is not None and mem.tenant_id != tenant_id:
@@ -215,9 +232,8 @@ class PersistentMemoryService:
         tenant_id: str | None = None,
     ) -> dict[str, Memory]:
         """Fetch multiple canonical memories in one batched SQL query when available."""
-        batch_fn = getattr(self.repository, "get_many", None)
-        if self._sqlite_mode and batch_fn is not None:
-            return batch_fn(memory_ids, tenant_id=tenant_id)
+        if self._sqlite_mode:
+            return self._sqlite_repo().get_many(memory_ids, tenant_id=tenant_id)
         results: dict[str, Memory] = {}
         for mid in dict.fromkeys(str(x) for x in memory_ids if x):
             try:
@@ -232,8 +248,8 @@ class PersistentMemoryService:
         """Return canonical memories, optionally filtered by tenant_id."""
         if self._sqlite_mode:
             if tenant_id is not None:
-                return self.repository.list_memories(tenant_id=tenant_id)
-            return self.repository.list_memories()
+                return self._sqlite_repo().list_memories(tenant_id=tenant_id)
+            return self._sqlite_repo().list_memories()
         with self._lock:
             memories = self.repository.list_memories()
             if tenant_id is not None:
@@ -249,9 +265,8 @@ class PersistentMemoryService:
         limit: int | None = None,
     ) -> tuple[Memory, ...]:
         """Return bounded memories filtered by tenant_id, scope, and status via SQL when available."""
-        scoped_fn = getattr(self.repository, "list_scoped_memories", None)
-        if self._sqlite_mode and scoped_fn is not None:
-            return scoped_fn(
+        if self._sqlite_mode:
+            return self._sqlite_repo().list_scoped_memories(
                 tenant_id=tenant_id, scope=scope, status=status, limit=limit
             )
         with self._lock:
@@ -306,7 +321,7 @@ class PersistentMemoryService:
         relation_type: str,
         confidence: float,
         reason: str = "",
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Persist a Dream relation in canonical storage."""
         from memory_engine.formation.pii import (
             RegexPIIRedactor,
@@ -315,10 +330,9 @@ class PersistentMemoryService:
 
         if reason and configured_pii_redaction_enabled():
             reason = RegexPIIRedactor().redact(reason)
-        writer = getattr(self.repository, "upsert_dream_relationship", None)
-        if writer is None:
+        if not isinstance(self.repository, SQLiteMemoryRepository):
             raise RuntimeError("Canonical repository cannot store relationships")
-        relationship = writer(
+        relationship: dict[str, Any] = self.repository.upsert_dream_relationship(
             first_memory_id,
             second_memory_id,
             relation_type=relation_type,
@@ -348,10 +362,10 @@ class PersistentMemoryService:
         *,
         expected_version: int,
         content: str | None = None,
-        evidence_ids: tuple | None = None,
+        evidence_ids: tuple[EvidenceId, ...] | None = None,
         importance: float | None = None,
         confidence: float | None = None,
-        metadata: dict | None = None,
+        metadata: dict[str, Any] | None = None,
         evidence: Evidence | None = None,
     ) -> Memory:
         """Update a memory and persist its domain event."""
@@ -383,18 +397,18 @@ class PersistentMemoryService:
             event = temporary.list_events()[-1]
 
             if self._sqlite_mode:
-                self.repository.update(
+                self._sqlite_repo().update(
                     updated,
                     event,
                     expected_version=expected_version,
                     evidence=evidence,
                 )
             else:
-                self.repository.update(
+                self._file_repo().update(
                     updated,
                     expected_version=expected_version,
                 )
-                self.event_store.append(event)
+                self._req_event_store().append(event)
 
             if not self._sqlite_mode:
                 self.manager._memories[memory_id] = updated
@@ -410,7 +424,7 @@ class PersistentMemoryService:
         memory_id: MemoryId,
         *,
         expected_version: int,
-        evidence_ids: tuple,
+        evidence_ids: tuple[EvidenceId, ...],
         confidence: float | None = None,
         evidence: Evidence | None = None,
     ) -> Memory:
@@ -431,18 +445,18 @@ class PersistentMemoryService:
                 event_type=MemoryEventType.MEMORY_REINFORCED,
             )
             if self._sqlite_mode:
-                self.repository.update(
+                self._sqlite_repo().update(
                     reinforced,
                     event,
                     expected_version=expected_version,
                     evidence=evidence,
                 )
             else:
-                self.repository.update(
+                self._file_repo().update(
                     reinforced,
                     expected_version=expected_version,
                 )
-                self.event_store.append(event)
+                self._req_event_store().append(event)
             if not self._sqlite_mode:
                 self.manager._memories[memory_id] = reinforced
             if self.index_synchronizer is not None:
@@ -479,7 +493,7 @@ class PersistentMemoryService:
         )
 
     @staticmethod
-    def _retry(fn, attempts: int = 3) -> bool:
+    def _retry(fn: Callable[[], Any], attempts: int = 3) -> bool:
         import logging
 
         for attempt in range(attempts):
@@ -492,7 +506,7 @@ class PersistentMemoryService:
                 )
         return False
 
-    def _get_tombstone_log(self):
+    def _get_tombstone_log(self) -> Any:
         """Return TombstoneLog alongside the SQLite DB, if file-backed."""
         db_path = getattr(self.repository, "database_path", None) or getattr(
             self.repository, "db_path", None
@@ -512,14 +526,13 @@ class PersistentMemoryService:
         tenant_id: str,
         actor_key_id: str = "system",
         actor_tenant_id: str = "default",
-        object_store=None,
+        object_store: Any = None,
         reason: str = "user_request",
         cascade: bool = False,
-        tombstone_log=None,
-    ) -> dict:
+        tombstone_log: Any = None,
+    ) -> dict[str, Any]:
         """Durable audited hard-erasure of one memory across all stores."""
-        if not self._sqlite_mode:
-            raise RuntimeError("Hard erasure requires SQLiteMemoryRepository")
+        repo = self._sqlite_repo()
         from uuid import uuid4
 
         tl = (
@@ -540,11 +553,11 @@ class PersistentMemoryService:
         with self._lock:
             erased_content: str | None = None
             try:
-                existing = self.repository.get(memory_id, tenant_id=tenant_id)
+                existing = repo.get(memory_id, tenant_id=tenant_id)
                 erased_content = existing.content
             except KeyError:
                 pass
-            result = self.repository.erase_memory(
+            result: dict[str, Any] = repo.erase_memory(
                 str(memory_id),
                 tenant_id=tenant_id,
                 actor_key_id=actor_key_id,
@@ -573,9 +586,9 @@ class PersistentMemoryService:
             result["counts"]["evidence_objects"] = len(pending_hashes) if all_ok else 0
 
         if all_ok:
-            self.repository.mark_erasure_completed(result["tombstone_id"])
+            repo.mark_erasure_completed(str(result["tombstone_id"]))
             result["status"] = "completed"
-            self.repository.checkpoint_wal_truncate()
+            repo.checkpoint_wal_truncate()
 
         cascaded_ids: list[str] = []
         if cascade and sole_derived:
@@ -602,16 +615,15 @@ class PersistentMemoryService:
         *,
         tenant_id: str,
         pending_hashes: list[str],
-        object_store=None,
+        object_store: Any = None,
     ) -> bool:
         ok = True
         if object_store is not None:
             for content_hash in pending_hashes:
-                if not self._retry(
-                    lambda h=content_hash: object_store.delete_object(
-                        h, tenant_id=tenant_id
-                    )
-                ):
+                def _del_obj(h: str = content_hash) -> Any:
+                    return object_store.delete_object(h, tenant_id=tenant_id)
+
+                if not self._retry(_del_obj):
                     ok = False
         if self.index_synchronizer is not None:
             vec = getattr(self.index_synchronizer, "vector_index", None)
@@ -632,13 +644,12 @@ class PersistentMemoryService:
         *,
         actor_key_id: str = "system",
         actor_tenant_id: str = "default",
-        object_store=None,
-        dream_queue=None,
-        tombstone_log=None,
-    ) -> dict:
+        object_store: Any = None,
+        dream_queue: Any = None,
+        tombstone_log: Any = None,
+    ) -> dict[str, Any]:
         """Durable audited hard-erasure of all data for tenant_id across every store."""
-        if not self._sqlite_mode:
-            raise RuntimeError("Hard erasure requires SQLiteMemoryRepository")
+        repo = self._sqlite_repo()
         from uuid import uuid4
 
         tl = (
@@ -657,7 +668,7 @@ class PersistentMemoryService:
                 reason="tenant_erasure",
             )
         with self._lock:
-            result = self.repository.erase_tenant(
+            result: dict[str, Any] = repo.erase_tenant(
                 tenant_id,
                 actor_key_id=actor_key_id,
                 actor_tenant_id=actor_tenant_id,
@@ -685,18 +696,18 @@ class PersistentMemoryService:
             result["counts"]["dream_jobs"] = jobs_deleted
 
         if all_ok:
-            self.repository.mark_erasure_completed(result["tombstone_id"])
+            repo.mark_erasure_completed(str(result["tombstone_id"]))
             result["status"] = "completed"
-            self.repository.checkpoint_wal_truncate()
+            repo.checkpoint_wal_truncate()
         return result
 
     def _cleanup_tenant_derived_stores(
         self,
         tenant_id: str,
         *,
-        removed_ids: list[str] = (),
-        object_store=None,
-        dream_queue=None,
+        removed_ids: list[str] | tuple[str, ...] = (),
+        object_store: Any = None,
+        dream_queue: Any = None,
     ) -> tuple[bool, int, int]:
         ok = True
         objs_deleted = 0
@@ -714,7 +725,10 @@ class PersistentMemoryService:
                         ok = False
                 else:
                     for mid in removed_ids:
-                        if not self._retry(lambda m=mid: vec.delete(m)):
+                        def _del_vec(m: str = mid) -> Any:
+                            return vec.delete(m)
+
+                        if not self._retry(_del_vec):
                             ok = False
             graph = getattr(self.index_synchronizer, "graph_index", None)
             if graph is not None and hasattr(graph, "delete_tenant"):
@@ -730,8 +744,8 @@ class PersistentMemoryService:
     def resume_pending_erasures(
         self,
         *,
-        object_store=None,
-        dream_queue=None,
+        object_store: Any = None,
+        dream_queue: Any = None,
         owner_id: str | None = None,
         lease_seconds: float = 60.0,
     ) -> int:
@@ -741,13 +755,14 @@ class PersistentMemoryService:
 
         if not self._sqlite_mode:
             return 0
+        repo = self._sqlite_repo()
         worker_owner = owner_id or f"{socket.gethostname()}:{os.getpid()}"
         from memory_engine.resilience import retry_sqlite_locked
 
         completed = 0
         while True:
-            job = retry_sqlite_locked(
-                lambda: self.repository.claim_unfinished_erasure(
+            job: dict[str, Any] | None = retry_sqlite_locked(
+                lambda: repo.claim_unfinished_erasure(
                     worker_owner, lease_seconds=lease_seconds
                 )
             )
@@ -755,25 +770,27 @@ class PersistentMemoryService:
                 break
             if job["scope_type"] == "memory":
                 ok = self._cleanup_memory_derived_stores(
-                    job["target_id"],
-                    tenant_id=job["target_tenant_id"],
-                    pending_hashes=list(job.get("pending_hashes", [])),
+                    str(job["target_id"]),
+                    tenant_id=str(job["target_tenant_id"]),
+                    pending_hashes=[str(h) for h in job.get("pending_hashes", ())],
                     object_store=object_store,
                 )
             else:
                 ok, _, _ = self._cleanup_tenant_derived_stores(
-                    job["target_tenant_id"],
+                    str(job["target_tenant_id"]),
                     object_store=object_store,
                     dream_queue=dream_queue,
                 )
             if ok:
-                tombstone_id = job["tombstone_id"]
-                retry_sqlite_locked(
-                    lambda tid=tombstone_id: self.repository.mark_erasure_completed(tid)
-                )
+                tombstone_id = str(job["tombstone_id"])
+
+                def _mark_done(tid: str = tombstone_id) -> None:
+                    repo.mark_erasure_completed(tid)
+
+                retry_sqlite_locked(_mark_done)
                 completed += 1
         if completed:
-            retry_sqlite_locked(self.repository.checkpoint_wal_truncate)
+            retry_sqlite_locked(repo.checkpoint_wal_truncate)
         return completed
 
     def _transition(
@@ -806,17 +823,17 @@ class PersistentMemoryService:
             event = temporary.list_events()[-1]
 
             if self._sqlite_mode:
-                self.repository.transition(
+                self._sqlite_repo().transition(
                     updated,
                     event,
                     expected_version=expected_version,
                 )
             else:
-                self.repository.update(
+                self._file_repo().update(
                     updated,
                     expected_version=expected_version,
                 )
-                self.event_store.append(event)
+                self._req_event_store().append(event)
 
             if not self._sqlite_mode:
                 self.manager._memories[memory_id] = updated

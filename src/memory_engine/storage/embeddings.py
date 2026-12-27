@@ -10,6 +10,7 @@ import time
 from collections import OrderedDict
 from functools import lru_cache
 from threading import RLock
+from typing import Any
 
 import numpy as np
 from sentence_transformers import SentenceTransformer
@@ -118,7 +119,7 @@ class EmbeddingService:
         with self._lock:
             if self._model is None:
                 params = inspect.signature(SentenceTransformer).parameters
-                kwargs = {}
+                kwargs: dict[str, Any] = {}
                 if "revision" in params and self.revision:
                     kwargs["revision"] = self.revision
                 if "trust_remote_code" in params:
@@ -167,7 +168,7 @@ class EmbeddingService:
         if not np.isfinite(result).all():
             raise ValueError("Embedding contains non-finite values")
 
-        vec_list = result.tolist()
+        vec_list: list[float] = [float(x) for x in result.tolist()]
         self._cache_put(key, vec_list)
         return vec_list
 

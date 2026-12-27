@@ -412,7 +412,6 @@ jobs:
           ruff check src tests
           ruff format --check src tests
       - name: Mypy strict on kernel and storage
-        continue-on-error: true
         run: mypy --strict src/memory_engine/kernel src/memory_engine/storage
       - name: Verify committed OpenAPI snapshot (docs/openapi.json) matches app
         run: |
@@ -438,8 +437,9 @@ jobs:
         run: docker build --target runtime -t cognitive-memory-engine:runtime .
       - name: Run Trivy scan (HIGH, CRITICAL)
         uses: aquasecurity/trivy-action@master
-        continue-on-error: true
         with:
           image-ref: cognitive-memory-engine:runtime
           format: table
           severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
