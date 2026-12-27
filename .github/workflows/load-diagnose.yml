@@ -95,7 +95,36 @@ jobs:
           snapshot "after_1k_8w"
 
           seed_http 15000 10000
-          sleep 10
+          # Wait for async index sync queue to drain, then FAIL if SQLite or Qdrant < 15000.
+          python - <<'PY'
+          import json, sqlite3, sys, time, urllib.request
+          # Wait briefly for any queued sync jobs
+          db = sqlite3.connect("/dev/null")
+          import subprocess
+          for attempt in range(30):
+              out = subprocess.check_output(
+                  ["docker", "exec", "cognitive-memory-api", "python", "-c",
+                   "import sqlite3; c=sqlite3.connect('/app/.memory_data/memories.sqlite3'); "
+                   "m=c.execute('SELECT COUNT(*) FROM memories').fetchone()[0]; "
+                   "p=c.execute(\"SELECT COUNT(*) FROM index_sync_jobs WHERE status IN ('pending','processing')\").fetchone()[0]; "
+                   "print(f'{m},{p}')"],
+                  text=True,
+              ).strip()
+              sql_count, pending_sync = (int(x) for x in out.split(","))
+              with urllib.request.urlopen("http://127.0.0.1:6333/collections/cognitive_memories", timeout=10) as resp:
+                  q_data = json.loads(resp.read().decode("utf-8"))
+              q_count = int(q_data.get("result", {}).get("points_count") or 0)
+              print(f"count_check attempt={attempt+1}: sqlite_memories={sql_count} qdrant_points={q_count} pending_sync={pending_sync}", flush=True)
+              if sql_count >= 15000 and q_count >= 15000:
+                  break
+              if pending_sync == 0 and attempt >= 3:
+                  break
+              time.sleep(5)
+          if sql_count < 15000 or q_count < 15000:
+              print(f"ERROR: seed count mismatch: sqlite={sql_count}, qdrant={q_count} (expected >= 15000 each)", file=sys.stderr)
+              sys.exit(1)
+          print(f"OK: verified sqlite_memories={sql_count}, qdrant_points={q_count}")
+          PY
           snapshot "after_15k_seed"
 
           # Read-only phase at 15k (80% retrieve + 20% chat, 0% writes) to separate data RSS vs leak
@@ -129,6 +158,24 @@ jobs:
             --url http://127.0.0.1:8000 --keys-file /tmp/diag_keys.json \
             --container-name cognitive-memory-api --out diag_out/15k_8w_mixed_reconcile_off.json || true
           snapshot "after_15k_8w_mixed_reconcile_off"
+
+          # Measure glibc allocator fragmentation: MALLOC_ARENA_MAX=2 vs default (same 15k data volume).
+          MALLOC_ARENA_MAX=2 docker compose -f compose.yaml -f compose.ci-test.yaml up -d --no-deps api
+          READY=0
+          for i in $(seq 1 90); do
+            if curl -sf http://127.0.0.1:8000/ready >/dev/null 2>&1; then
+              READY=1; break
+            fi
+            sleep 2
+          done
+          [ "$READY" = "1" ] || { echo "ERROR: /ready never returned 200 after MALLOC_ARENA_MAX=2 restart"; exit 1; }
+          snapshot "after_15k_restart_malloc_arena_2"
+
+          python -m tests.load.run_benchmark --mode steady --duration 180 --workers 8 \
+            --stub-chat --interval-seconds 30 \
+            --url http://127.0.0.1:8000 --keys-file /tmp/diag_keys.json \
+            --container-name cognitive-memory-api --out diag_out/15k_8w_mixed_malloc_arena_2.json || true
+          snapshot "after_15k_8w_mixed_malloc_arena_2"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

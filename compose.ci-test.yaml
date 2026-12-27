@@ -13,6 +13,7 @@ services:
       # workers do not hit the production 120 req/min default limit.
       MEMORY_RATE_LIMIT_REQUESTS: "100000"
       MEMORY_INDEX_RECONCILE_SECONDS: "${MEMORY_INDEX_RECONCILE_SECONDS:-60}"
+      MALLOC_ARENA_MAX: "${MALLOC_ARENA_MAX:-}"
 
   prometheus:
     volumes:
