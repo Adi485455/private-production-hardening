@@ -94,19 +94,41 @@ jobs:
             --container-name cognitive-memory-api --out diag_out/1k_8w.json || true
           snapshot "after_1k_8w"
 
-          seed_http 10000 1000
+          seed_http 15000 10000
           sleep 10
-          snapshot "after_10k_seed"
+          snapshot "after_15k_seed"
 
-          python -m tests.load.run_benchmark --mode steady --duration 120 --workers 1 \
-            --url http://127.0.0.1:8000 --keys-file /tmp/diag_keys.json \
-            --container-name cognitive-memory-api --out diag_out/10k_1w.json || true
-          snapshot "after_10k_1w"
-
+          # Read-only phase at 15k (80% retrieve + 20% chat, 0% writes) to separate data RSS vs leak
           python -m tests.load.run_benchmark --mode steady --duration 120 --workers 8 \
+            --read-only --stub-chat --interval-seconds 30 \
             --url http://127.0.0.1:8000 --keys-file /tmp/diag_keys.json \
-            --container-name cognitive-memory-api --out diag_out/10k_8w.json || true
-          snapshot "after_10k_8w"
+            --container-name cognitive-memory-api --out diag_out/15k_8w_readonly_reconcile_on.json || true
+          snapshot "after_15k_8w_readonly_reconcile_on"
+
+          # Mixed phase at 15k (retrieve + write + chat) with reconcile ON (60s)
+          python -m tests.load.run_benchmark --mode steady --duration 180 --workers 8 \
+            --stub-chat --interval-seconds 30 \
+            --url http://127.0.0.1:8000 --keys-file /tmp/diag_keys.json \
+            --container-name cognitive-memory-api --out diag_out/15k_8w_mixed_reconcile_on.json || true
+          snapshot "after_15k_8w_mixed_reconcile_on"
+
+          # Restart API only with reconcile effectively OFF (999999s) against the same 15k data volume
+          MEMORY_INDEX_RECONCILE_SECONDS=999999 docker compose -f compose.yaml -f compose.ci-test.yaml up -d --no-deps api
+          READY=0
+          for i in $(seq 1 90); do
+            if curl -sf http://127.0.0.1:8000/ready >/dev/null 2>&1; then
+              READY=1; break
+            fi
+            sleep 2
+          done
+          [ "$READY" = "1" ] || { echo "ERROR: /ready never returned 200 after reconcile-off restart"; exit 1; }
+          snapshot "after_15k_restart_reconcile_off"
+
+          python -m tests.load.run_benchmark --mode steady --duration 180 --workers 8 \
+            --stub-chat --interval-seconds 30 \
+            --url http://127.0.0.1:8000 --keys-file /tmp/diag_keys.json \
+            --container-name cognitive-memory-api --out diag_out/15k_8w_mixed_reconcile_off.json || true
+          snapshot "after_15k_8w_mixed_reconcile_off"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

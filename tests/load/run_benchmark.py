@@ -220,6 +220,8 @@ def run_benchmark(
     enable_indexing: bool = False,
     stub_chat: bool = False,
     unique_queries: bool = False,
+    read_only: bool = False,
+    interval_seconds: float = 30.0,
     out_path: Path | None = None,
 ) -> dict[str, object]:
     tmp_ctx = tempfile.TemporaryDirectory() if url is None else None
@@ -324,6 +326,7 @@ def run_benchmark(
         sample_error: dict[str, object] | None = None
         retrieval_modes: dict[str, int] = defaultdict(int)
         stage_timing_samples: dict[str, list[float]] = defaultdict(list)
+        interval_buckets: dict[int, dict[str, object]] = {}
         expected_chat_503 = 0
         # Split samples into outside_fault vs inside_fault when a fault window is declared.
         window_latencies: dict[str, dict[str, list[float]]] = {
@@ -346,7 +349,16 @@ def run_benchmark(
             base_q = rng.choice(_QUERIES)
             q = f"{base_q} #{uuid4().hex[:8]}" if unique_queries else base_q
             roll = rng.random()
-            if roll < 0.60:
+            if read_only:
+                if roll < 0.80:
+                    endpoint = "POST /v1/memories/retrieve"
+                    payload = {"query": q, "scope": "user", "limit": 5}
+                    path = "/v1/memories/retrieve"
+                else:
+                    endpoint = "POST /v1/chat"
+                    payload = {"message": f"Summarize {q}", "scope": "user"}
+                    path = "/v1/chat"
+            elif roll < 0.60:
                 endpoint = "POST /v1/memories/retrieve"
                 payload = {"query": q, "scope": "user", "limit": 5}
                 path = "/v1/memories/retrieve"
@@ -421,7 +433,25 @@ def run_benchmark(
                 if stage_seen is not None:
                     for sk, sv in stage_seen.items():
                         stage_timing_samples[sk].append(sv)
+                bucket_idx = int(max(0.0, req_offset) // max(interval_seconds, 1.0))
+                b = interval_buckets.get(bucket_idx)
+                if b is None:
+                    b = {
+                        "all": [],
+                        "by_ep": defaultdict(list),
+                        "stages": defaultdict(list),
+                        "errors": 0,
+                        "memories_stored": memories_stored,
+                    }
+                    interval_buckets[bucket_idx] = b
+                b["all"].append(elapsed_ms)  # type: ignore[union-attr]
+                b["by_ep"][endpoint].append(elapsed_ms)  # type: ignore[index]
+                b["memories_stored"] = memories_stored
+                if stage_seen is not None:
+                    for sk, sv in stage_seen.items():
+                        b["stages"][sk].append(sv)  # type: ignore[index]
                 if not ok:
+                    b["errors"] = int(b["errors"]) + 1  # type: ignore[arg-type]
                     errors[endpoint] += 1
                     window_errors[win] += 1
                     total_errors += 1
@@ -580,6 +610,8 @@ def run_benchmark(
                 "indexing_enabled": enable_indexing,
                 "stub_chat": stub_chat,
                 "unique_queries": unique_queries,
+                "read_only": read_only,
+                "interval_seconds": interval_seconds,
                 "rss_source": rss_source,
             },
             "config": {
@@ -617,6 +649,20 @@ def run_benchmark(
                 }
                 for k, vals in sorted(stage_timing_samples.items())
             },
+            "interval_series": [
+                {
+                    "offset_s": round(idx * max(interval_seconds, 1.0), 1),
+                    "count": len(b["all"]),  # type: ignore[arg-type]
+                    "errors": int(b["errors"]),  # type: ignore[arg-type]
+                    "memories_stored": int(b["memories_stored"]),  # type: ignore[arg-type]
+                    "p50_ms": _percentile(b["all"], 50),  # type: ignore[arg-type]
+                    "p95_ms": _percentile(b["all"], 95),  # type: ignore[arg-type]
+                    "p99_ms": _percentile(b["all"], 99),  # type: ignore[arg-type]
+                    "endpoint_p95_ms": {ep: _percentile(vs, 95) for ep, vs in sorted(b["by_ep"].items())},  # type: ignore[union-attr]
+                    "stage_timings_p95_ms": {sk: _percentile(vs, 95) for sk, vs in sorted(b["stages"].items())},  # type: ignore[union-attr]
+                }
+                for idx, b in sorted(interval_buckets.items())
+            ],
             "status_codes": dict(status_codes),
             "status_codes_by_endpoint": {k: dict(v) for k, v in sorted(status_codes_by_ep.items())},
             "sample_error": sample_error,
@@ -666,6 +712,8 @@ def main() -> int:
     parser.add_argument("--enable-indexing", action="store_true")
     parser.add_argument("--stub-chat", action="store_true")
     parser.add_argument("--unique-queries", action="store_true")
+    parser.add_argument("--read-only", action="store_true")
+    parser.add_argument("--interval-seconds", type=float, default=30.0)
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
 
@@ -688,6 +736,8 @@ def main() -> int:
         enable_indexing=args.enable_indexing,
         stub_chat=args.stub_chat,
         unique_queries=args.unique_queries,
+        read_only=args.read_only,
+        interval_seconds=args.interval_seconds,
         out_path=args.out,
     )
     text = json.dumps(result, indent=2)
